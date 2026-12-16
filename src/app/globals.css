@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+:root {
+  --hustly-navy: #0d2438;
+  --hustly-coral: #f25c3b;
+  --hustly-coral-hover: #d94828;
+  --hustly-bg: #f8fafc;
+  --hustly-surface: #ffffff;
+  --hustly-border: #e2e8f0;
+}
+
+body {
+  background-color: var(--hustly-bg);
+  color: #0f172a;
+  font-family: var(--font-be-vietnam), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-jakarta), var(--font-be-vietnam), system-ui, sans-serif;
+}
+
+/* Clean A4 print styling for Approved Feedback Card (CSS @media print) */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  body {
+    background: #ffffff !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-sheet {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+}
