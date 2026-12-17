@@ -1,20 +1,37 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+} from "react";
 import type {
   EvidenceMapResult,
+  ExportedJudgeSession,
   FeedbackCard,
   PageContent,
   RubricSpec,
   StudentSparringResult,
 } from "@/lib/schemas";
-import { HACK_HUSTLY_PRESET_RUBRIC } from "@/lib/presets/hack-hustly-2026";
+import { RubricSpecSchema } from "@/lib/schemas";
+import {
+  HACK_HUSTLY_PRESET_RUBRIC,
+  HACK_HUSTLY_SAMPLE_SUBMISSIONS,
+} from "@/lib/presets/hack-hustly-2026";
 import { computeRubricVersionHash } from "@/lib/canonical-hash";
+import { extractPdfUrlClient } from "@/lib/pdf/client-extractor";
+
+const JUDGE_SESSION_KEY = "hrl_judge_session_v2";
+const RUBRIC_SESSION_KEY = "hrl_rubric_session_v2";
 
 export interface JudgeSubmissionState {
   code: string;
   fileName: string;
   scenarioTag?: string;
+  presetPdfUrl?: string;
   pages: PageContent[];
   totalPages: number;
   pdfBytes: Uint8Array;
@@ -37,6 +54,8 @@ export interface StudentDraftState {
 
 export interface HealthStatus {
   checked: boolean;
+  provider: "groq" | "gemini" | null;
+  groqConfigured: boolean;
   geminiConfigured: boolean;
   redisConfigured: boolean;
   quotaReady: boolean;
@@ -52,16 +71,13 @@ export interface SessionTelemetry {
 }
 
 interface WorkspaceContextValue {
-  // Active shared RubricSpec (single rubric across both workflows)
   rubric: RubricSpec;
   setRubric: (next: RubricSpec) => Promise<void>;
 
-  // Live vs Snapshot execution mode (transparent, never silently switches)
   aiMode: "live" | "snapshot";
   setAiMode: (mode: "live" | "snapshot") => void;
   health: HealthStatus;
 
-  // Measured token/cost telemetry across live session
   telemetry: SessionTelemetry;
   recordUsage: (usage: {
     provider: string;
@@ -70,16 +86,19 @@ interface WorkspaceContextValue {
     estimatedCostUsd: number;
   }) => void;
 
-  // Workflow 1: Judge Workbench (Isolated in-memory slice)
+  // Workflow 1: Judge Workbench (Workflow-Separated + sessionStorage recovery across F5)
   judgeSubmissions: JudgeSubmissionState[];
   setJudgeSubmissions: React.Dispatch<React.SetStateAction<JudgeSubmissionState[]>>;
   activeJudgeCode: string | null;
   setActiveJudgeCode: (code: string | null) => void;
   judgeAlias: string;
   setJudgeAlias: (alias: string) => void;
+  secondJudgeSession: ExportedJudgeSession | null;
+  setSecondJudgeSession: (s: ExportedJudgeSession | null) => void;
+  restoredFromStorage: boolean;
   clearJudgeSession: () => void;
 
-  // Workflow 2: Student Private Preflight (Completely isolated in-memory slice)
+  // Workflow 2: Student Private Preflight (Strictly separated ephemeral slice)
   studentDraft: StudentDraftState | null;
   setStudentDraft: React.Dispatch<React.SetStateAction<StudentDraftState | null>>;
   clearStudentSession: () => void;
@@ -92,11 +111,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [aiMode, setAiMode] = useState<"live" | "snapshot">("snapshot");
   const [health, setHealth] = useState<HealthStatus>({
     checked: false,
+    provider: null,
+    groqConfigured: false,
     geminiConfigured: false,
     redisConfigured: false,
     quotaReady: false,
     liveReady: false,
-    model: "gemini-2.5-flash",
+    model: "qwen/qwen3.8-27b",
   });
   const [telemetry, setTelemetry] = useState<SessionTelemetry>({
     totalCalls: 0,
@@ -105,43 +126,168 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     totalCostUsd: 0,
   });
 
-  // Strictly separated workflow slices (Workflow Separation — Single-Device, Single-Session)
   const [judgeSubmissions, setJudgeSubmissions] = useState<JudgeSubmissionState[]>([]);
   const [activeJudgeCode, setActiveJudgeCode] = useState<string | null>(null);
   const [judgeAlias, setJudgeAlias] = useState<string>("BGK #1");
+  const [secondJudgeSession, setSecondJudgeSession] =
+    useState<ExportedJudgeSession | null>(null);
+  const [restoredFromStorage, setRestoredFromStorage] = useState(false);
   const [studentDraft, setStudentDraft] = useState<StudentDraftState | null>(null);
 
+  const hydratedRef = useRef(false);
+
+  // Restore saved rubric & judge session across F5 (P0 Fix #4)
   useEffect(() => {
-    computeRubricVersionHash(
-      HACK_HUSTLY_PRESET_RUBRIC.criteria,
-      HACK_HUSTLY_PRESET_RUBRIC.rules
-    ).then((versionHash) => {
-      setRubricState((prev) => ({ ...prev, versionHash }));
-    });
+    let active = true;
+
+    async function hydrate() {
+      try {
+        const savedRubricRaw = window.sessionStorage.getItem(RUBRIC_SESSION_KEY);
+        if (savedRubricRaw) {
+          const parsedRubric = RubricSpecSchema.safeParse(JSON.parse(savedRubricRaw));
+          if (parsedRubric.success && active) {
+            const versionHash = await computeRubricVersionHash(
+              parsedRubric.data.criteria,
+              parsedRubric.data.rules
+            );
+            setRubricState({ ...parsedRubric.data, versionHash });
+          }
+        } else {
+          const versionHash = await computeRubricVersionHash(
+            HACK_HUSTLY_PRESET_RUBRIC.criteria,
+            HACK_HUSTLY_PRESET_RUBRIC.rules
+          );
+          if (active) setRubricState((prev) => ({ ...prev, versionHash }));
+        }
+      } catch {
+        const versionHash = await computeRubricVersionHash(
+          HACK_HUSTLY_PRESET_RUBRIC.criteria,
+          HACK_HUSTLY_PRESET_RUBRIC.rules
+        );
+        if (active) setRubricState((prev) => ({ ...prev, versionHash }));
+      }
+
+      try {
+        const savedJudgeRaw = window.sessionStorage.getItem(JUDGE_SESSION_KEY);
+        if (savedJudgeRaw) {
+          const parsed = JSON.parse(savedJudgeRaw) as {
+            judgeAlias?: string;
+            activeJudgeCode?: string | null;
+            submissions?: Array<Omit<JudgeSubmissionState, "pdfBytes">>;
+            secondJudgeSession?: ExportedJudgeSession | null;
+          };
+          if (Array.isArray(parsed.submissions) && parsed.submissions.length > 0) {
+            const presetMap = new Map(
+              HACK_HUSTLY_SAMPLE_SUBMISSIONS.map((p) => [p.code, p.pdfUrl])
+            );
+            const restored: JudgeSubmissionState[] = [];
+            for (const item of parsed.submissions) {
+              const pdfUrl = item.presetPdfUrl ?? presetMap.get(item.code);
+              let pdfBytes: Uint8Array = new Uint8Array(0);
+              if (pdfUrl) {
+                try {
+                  const ext = await extractPdfUrlClient(pdfUrl, item.fileName);
+                  pdfBytes = ext.pdfBytes;
+                } catch {
+                  // Keep text/scores even if sample PDF fetch fails temporarily
+                }
+              }
+              restored.push({
+                ...item,
+                presetPdfUrl: pdfUrl,
+                pdfBytes,
+                scores: item.scores ?? {},
+                quickNotesText: item.quickNotesText ?? "",
+              });
+            }
+            if (active && restored.length > 0) {
+              setJudgeSubmissions(restored);
+              setActiveJudgeCode(parsed.activeJudgeCode ?? restored[0].code);
+              if (parsed.judgeAlias) setJudgeAlias(parsed.judgeAlias);
+              if (parsed.secondJudgeSession) {
+                setSecondJudgeSession(parsed.secondJudgeSession);
+              }
+              setRestoredFromStorage(true);
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed sessionStorage
+      } finally {
+        hydratedRef.current = true;
+      }
+    }
+
+    hydrate();
 
     fetch("/api/health")
       .then((r) => r.json())
       .then((d) => {
+        if (!active) return;
         const liveReady = Boolean(d.liveReady);
         setHealth({
           checked: true,
+          provider: d.provider ?? null,
+          groqConfigured: Boolean(d.groqConfigured),
           geminiConfigured: Boolean(d.geminiConfigured),
           redisConfigured: Boolean(d.redisConfigured),
           quotaReady: Boolean(d.quotaReady),
           liveReady,
-          model: d.model || "gemini-2.5-flash",
+          model: d.model || "qwen/qwen3.8-27b",
         });
-        // Auto-select Live AI if server is fully configured, else Snapshot mode for instant zero-config testing
         setAiMode(liveReady ? "live" : "snapshot");
       })
       .catch(() => {
-        setHealth((prev) => ({ ...prev, checked: true }));
+        if (active) setHealth((prev) => ({ ...prev, checked: true }));
       });
+
+    return () => {
+      active = false;
+    };
   }, []);
+
+  // Persist judge session metadata (excluding heavy binary PDF bytes) to sessionStorage
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    try {
+      if (judgeSubmissions.length === 0) {
+        window.sessionStorage.removeItem(JUDGE_SESSION_KEY);
+        return;
+      }
+      const serializable = {
+        judgeAlias,
+        activeJudgeCode,
+        secondJudgeSession,
+        submissions: judgeSubmissions.map((s) => ({
+          code: s.code,
+          fileName: s.fileName,
+          scenarioTag: s.scenarioTag,
+          presetPdfUrl: s.presetPdfUrl,
+          pages: s.pages,
+          totalPages: s.totalPages,
+          evidenceMap: s.evidenceMap,
+          scores: s.scores,
+          quickNotesText: s.quickNotesText,
+          feedbackCard: s.feedbackCard,
+          reviewStartedAt: s.reviewStartedAt,
+          reviewCompletedMs: s.reviewCompletedMs,
+        })),
+      };
+      window.sessionStorage.setItem(JUDGE_SESSION_KEY, JSON.stringify(serializable));
+    } catch {
+      // sessionStorage quota exceeded: stay safely in memory without crashing
+    }
+  }, [judgeSubmissions, activeJudgeCode, judgeAlias, secondJudgeSession]);
 
   const setRubric = useCallback(async (next: RubricSpec) => {
     const versionHash = await computeRubricVersionHash(next.criteria, next.rules);
-    setRubricState({ ...next, versionHash });
+    const updated = { ...next, versionHash };
+    setRubricState(updated);
+    try {
+      window.sessionStorage.setItem(RUBRIC_SESSION_KEY, JSON.stringify(updated));
+    } catch {
+      // ignore
+    }
   }, []);
 
   const recordUsage = useCallback(
@@ -165,6 +311,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const clearJudgeSession = useCallback(() => {
     setJudgeSubmissions([]);
     setActiveJudgeCode(null);
+    setSecondJudgeSession(null);
+    setRestoredFromStorage(false);
+    try {
+      window.sessionStorage.removeItem(JUDGE_SESSION_KEY);
+    } catch {
+      // ignore
+    }
   }, []);
 
   const clearStudentSession = useCallback(() => {
@@ -187,6 +340,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setActiveJudgeCode,
         judgeAlias,
         setJudgeAlias,
+        secondJudgeSession,
+        setSecondJudgeSession,
+        restoredFromStorage,
         clearJudgeSession,
         studentDraft,
         setStudentDraft,

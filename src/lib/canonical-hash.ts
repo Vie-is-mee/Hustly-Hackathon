@@ -39,7 +39,8 @@ export async function sha256Hex(input: string): Promise<string> {
 
 /**
  * Computes canonical SHA-256 over page-delimited normalized text.
- * Server ALWAYS recomputes this from received pages rather than trusting client hashes.
+ * Collapses whitespace within each page (so browser vs Node PDF.js line-wrap spacing matches identically)
+ * while strictly preserving page boundaries and every character/digit!
  */
 export async function computeContentHash(
   pages: Pick<PageContent, "pageNumber" | "text">[]
@@ -50,12 +51,13 @@ export async function computeContentHash(
       pageNumber: p.pageNumber,
       text: p.text
         .normalize("NFC")
-        .replace(/\r\n?/g, "\n")
+        .replace(/[\u200b-\u200d\ufeff]/g, "")
         .replace(/\u00a0/g, " ")
         .replace(/\u00ad/g, "-")
+        .replace(/\s+/g, " ")
         .trim(),
     }));
-  return sha256Hex(canonicalJsonString({ v: 1, pages: canonicalPages }));
+  return sha256Hex(canonicalJsonString({ v: 2, pages: canonicalPages }));
 }
 
 export async function computeRubricVersionHash(
@@ -64,7 +66,7 @@ export async function computeRubricVersionHash(
 ): Promise<string> {
   return sha256Hex(
     canonicalJsonString({
-      v: 1,
+      v: 2,
       criteria: criteria.map((c) => ({
         anchor1: c.anchor1,
         anchor3: c.anchor3,

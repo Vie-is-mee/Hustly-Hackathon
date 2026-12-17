@@ -113,7 +113,7 @@ describe("End-to-End API Integration on all 5 real generated PDFs", () => {
     expect(data.advisoryFlags.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("rejects Snapshot mode for non-preset documents or modified rubrics (Invariant #5)", async () => {
+  it("rejects Snapshot mode for spoofed header, 1-char tampered PDF, or modified rubrics (P0 Fix #1)", async () => {
     const pages = await extractRealPdf("TEAM-01");
     const resWrongRubric = await evidenceMapPost(
       makeJsonReq("http://localhost/api/judge/evidence-map", {
@@ -125,15 +125,35 @@ describe("End-to-End API Integration on all 5 real generated PDFs", () => {
     );
     expect(resWrongRubric.status).toBe(400);
 
-    const resArbitraryDoc = await evidenceMapPost(
+    // Tamper 1 single character in TEAM-01 while keeping the exact 1-line header!
+    const tamperedPages = [
+      { ...pages[0], text: pages[0].text.replace("8 tuần", "9 tuần") },
+    ];
+    const resTampered = await evidenceMapPost(
       makeJsonReq("http://localhost/api/judge/evidence-map", {
-        submissionCode: "CUSTOM-1",
+        submissionCode: "TEAM-01",
         rubric: HACK_HUSTLY_PRESET_RUBRIC,
-        pages: [classifyPageExtraction(1, "Đây là một bài nộp tự do hoàn toàn mới không thuộc bộ 5 bài mẫu giả lập.")],
+        pages: tamperedPages,
         mode: "snapshot",
       })
     );
-    expect(resArbitraryDoc.status).toBe(400);
+    expect(resTampered.status).toBe(400);
+
+    // Spoof header with completely different body text
+    const resSpoof = await evidenceMapPost(
+      makeJsonReq("http://localhost/api/judge/evidence-map", {
+        submissionCode: "TEAM-01",
+        rubric: HACK_HUSTLY_PRESET_RUBRIC,
+        pages: [
+          classifyPageExtraction(
+            1,
+            "FOUNDER MEMO — TEAM-01 (HACK@HUSTLY 2026 — MẪU GIẢ LẬP)\nNội dung giả mạo hoàn toàn khác so với file mẫu gốc."
+          ),
+        ],
+        mode: "snapshot",
+      })
+    );
+    expect(resSpoof.status).toBe(400);
   });
 
   it("enforces 250KB payload cap (413), Feedback Gate (400), and approvedByJudge=false", async () => {

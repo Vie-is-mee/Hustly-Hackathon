@@ -1,11 +1,11 @@
 import type {
+  ExportedJudgeSession,
   FeedbackCard,
   JudgeEvaluationInput,
   PageContent,
   RubricSpec,
 } from "@/lib/schemas";
 import { sanitizeConfirmedEvidencesForFeedback } from "@/lib/verification/feedback-gate";
-import { normalizeForMatch } from "@/lib/verification/quote-verifier";
 
 export const HACK_HUSTLY_PRESET_RUBRIC: RubricSpec = {
   id: "hack-hustly-2026",
@@ -481,24 +481,114 @@ const PRESET_EVIDENCE_SEEDS: Record<
   ],
 };
 
+// Strict full canonical SHA-256 content hashes of the 5 real PDFs in public/samples/ (v2 canonical hash).
+// Changing even 1 character inside a PDF immediately invalidates Snapshot mode (P0 Fix #1).
+export const PRESET_SAMPLE_SHA256: Record<string, string> = {
+  "562ee6ef2ddd8cec96178d2a03f4e5e59210ebb75a07506c65adf52023501050": "TEAM-01",
+  "48c050ee4fe8d44b0068c7b695c6fcc4a81505daee0ccf9148c6c48fda2c4cd9": "TEAM-02",
+  "3023981df10487d1bd058d089ea6b0d8c3d7065466916fefada06ac46cefd3c4": "TEAM-03",
+  "bf11a5ad9c7f00944aee84e5037d6213d294539b8624da98d77c76915e8ecd6a": "TEAM-04",
+  "80fd5aa6e3aea4a326c920e4808066b3468af26add0ba54ff395936a122282ee": "TEAM-05",
+};
+
 /**
- * Checks if a submitted document matches one of our 5 official HACK@HUSTLY sample PDFs
- * using normalized text signature matching (resilient to PDF.js run spacing / soft-hyphens / Unicode NFC).
+ * Strictly matches a submitted document against our 5 official HACK@HUSTLY sample PDFs
+ * using server-recomputed full SHA-256 contentHash (zero header-string spoofing possible!).
  */
-export function matchPresetSampleCode(pages: PageContent[]): string | null {
-  const normPage1 = normalizeForMatch(
-    pages.find((p) => p.pageNumber === 1)?.text ?? ""
-  ).replace(/-/g, "");
-  for (const preset of HACK_HUSTLY_SAMPLE_SUBMISSIONS) {
-    const expectedSig = normalizeForMatch(
-      `FOUNDER MEMO — ${preset.code} (HACK@HUSTLY 2026 — MẪU GIẢ LẬP`
-    ).replace(/-/g, "");
-    if (normPage1.includes(expectedSig)) {
-      return preset.code;
-    }
-  }
-  return null;
+export function matchPresetSampleByHash(contentHash: string): string | null {
+  return PRESET_SAMPLE_SHA256[contentHash] ?? null;
 }
+
+// Pre-built BGK #2 session to demonstrate Cross-Judge Disagreement & Cutoff Audit (#N vs #N+1) in 1 click
+export const DEMO_SECOND_JUDGE_SESSION: ExportedJudgeSession = {
+  schemaVersion: 1,
+  exportedAt: "2026-12-17T04:00:00.000Z",
+  rubricTitle: HACK_HUSTLY_PRESET_RUBRIC.competitionTitle,
+  rubricVersionHash: "",
+  judgeAlias: "BGK #2 (Giám khảo khách mời)",
+  evaluations: [
+    {
+      code: "TEAM-01",
+      fileName: "TEAM-01.pdf",
+      totalPages: 1,
+      scores: {
+        feasibility: 5,
+        insight: 5,
+        vision: 4,
+        creativity: 4,
+        product_understanding: 5,
+        prototype_ai: 5,
+      },
+      quickNotes: "Rất sát nỗi đau BTC, có dẫn chứng phỏng vấn 10 SV & 4 CLB, ship được trong 8 tuần.",
+      reviewDurationSec: 112,
+      feedbackApproved: true,
+    },
+    {
+      code: "TEAM-02",
+      fileName: "TEAM-02.pdf",
+      totalPages: 1,
+      scores: {
+        feasibility: 4,
+        insight: 2, // Sharp disagreement if BGK #1 scored 4!
+        vision: 3,
+        creativity: 3,
+        product_understanding: 3,
+        prototype_ai: 3,
+      },
+      quickNotes: "Tính năng Team Sync hợp lý nhưng thiếu hoàn toàn số liệu phỏng vấn ở Insight.",
+      reviewDurationSec: 138,
+      feedbackApproved: false,
+    },
+    {
+      code: "TEAM-03",
+      fileName: "TEAM-03.pdf",
+      totalPages: 2,
+      scores: {
+        feasibility: 2, // Sharp disagreement if BGK #1 scored 4!
+        insight: 2,
+        vision: 4,
+        creativity: 4,
+        product_understanding: 4,
+        prototype_ai: 3,
+      },
+      quickNotes: "Vượt 2 trang A4 và tự thừa nhận chưa phỏng vấn; tầm nhìn dài hạn khá sáng nhưng 4-6 tháng hơi dài.",
+      reviewDurationSec: 155,
+      feedbackApproved: false,
+    },
+    {
+      code: "TEAM-04",
+      fileName: "TEAM-04.pdf",
+      totalPages: 1,
+      scores: {
+        feasibility: 3,
+        insight: 2,
+        vision: 3,
+        creativity: 2,
+        product_understanding: 3,
+        prototype_ai: 2,
+      },
+      quickNotes: "Lưu ý cảnh báo tham khảo prompt injection ở trang 1; giải pháp tạo FAQ/post còn khá mỏng.",
+      reviewDurationSec: 120,
+      feedbackApproved: false,
+    },
+    {
+      code: "TEAM-05",
+      fileName: "TEAM-05.pdf",
+      totalPages: 1,
+      scores: {
+        feasibility: 2,
+        insight: 1,
+        vision: 1,
+        creativity: 1,
+        product_understanding: 2,
+        prototype_ai: 1,
+      },
+      quickNotes: "Chỉ gắn chatbot chung chung và thu phí VIP sinh viên — chưa bám sát vấn đề gốc của Hustly.",
+      reviewDurationSec: 95,
+      feedbackApproved: true,
+    },
+  ],
+};
 
 export function getPresetEvidenceSeed(
   sampleCode: string
@@ -614,6 +704,7 @@ export function buildSnapshotFeedbackCard(
       const ev = sanitized.find((e) => e.criterionId === c.id);
       return {
         point: `Đạt đánh giá tích cực ở tiêu chí ${c.name} (${evaluation.scores[c.id]}/5).`,
+        evidenceId: ev?.id,
         citationPage: ev?.pageNumber,
         citationQuote: ev?.quote,
       };

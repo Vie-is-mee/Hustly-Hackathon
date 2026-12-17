@@ -13,11 +13,11 @@ import { runDeterministicPreflight } from "@/lib/verification/preflight-rules";
 import { verifyQuoteInPages } from "@/lib/verification/quote-verifier";
 import { checkAtomicQuota, extractClientIp } from "@/lib/quota";
 import { buildStudentSparringPrompt } from "@/lib/llm/prompts";
-import { generateStructuredJson } from "@/lib/llm/provider";
+import { generateStructuredJson, resolveActiveProvider } from "@/lib/llm/provider";
 import {
   buildPresetStudentSparringSeed,
   HACK_HUSTLY_PRESET_RUBRIC,
-  matchPresetSampleCode,
+  matchPresetSampleByHash,
 } from "@/lib/presets/hack-hustly-2026";
 
 export const maxDuration = 60;
@@ -58,6 +58,7 @@ function verifyStudentGaps(
           pageNumber: check.pageNumber,
           quote: check.quote,
           verification: check.verification,
+          claimType: check.claimType,
         });
       }
     }
@@ -135,21 +136,24 @@ export async function POST(req: Request) {
     (p) => p.extractionStatus === "MANUAL_REVIEW_REQUIRED"
   );
 
-  // Invariant #5: Standalone Preset-Only Demo Snapshot
+  // Invariant #5 & P0 Fix #1: Strict SHA-256 Snapshot Pinning
+  const matchedPresetCode = matchPresetSampleByHash(contentHash);
+  const canUsePresetSnapshot =
+    Boolean(matchedPresetCode) && rubricVersionHash === presetRubricHash;
+
   if (mode === "snapshot") {
-    const sampleCode = matchPresetSampleCode(pages);
-    if (!sampleCode || rubricVersionHash !== presetRubricHash) {
+    if (!canUsePresetSnapshot || !matchedPresetCode) {
       return NextResponse.json(
         {
           error: "SNAPSHOT_MISMATCH",
           message:
-            "Chế độ Demo Snapshot chỉ khả dụng cho bộ 5 bài mẫu và Rubric gốc HACK@HUSTLY 2026.",
+            "Chế độ Demo Snapshot yêu cầu khớp chính xác toàn bộ mã băm SHA-256 của 5 bài mẫu và Rubric gốc HACK@HUSTLY 2026.",
         },
         { status: 400 }
       );
     }
 
-    const seed = buildPresetStudentSparringSeed(sampleCode);
+    const seed = buildPresetStudentSparringSeed(matchedPresetCode);
     if (!seed) {
       return NextResponse.json(
         { error: "SNAPSHOT_NOT_FOUND", message: "Không tìm thấy snapshot mẫu." },
@@ -178,6 +182,7 @@ export async function POST(req: Request) {
 
   const hasAnyTextPage = pages.some((p) => p.extractionStatus === "TEXT_OK");
   if (!hasAnyTextPage) {
+    const active = resolveActiveProvider();
     const result: StudentSparringResult = {
       rubricVersionHash,
       contentHash,
@@ -193,7 +198,7 @@ export async function POST(req: Request) {
       })),
       mockJudgeQuestions: [],
       usage: {
-        provider: "gemini-2.5-flash",
+        provider: active?.provider ?? "demo-snapshot",
         modelName: "skipped-scanned-only",
         inputTokens: 0,
         outputTokens: 0,
@@ -211,9 +216,7 @@ export async function POST(req: Request) {
       {
         error: quota.reason,
         message: quota.message,
-        canUsePresetSnapshot:
-          Boolean(matchPresetSampleCode(pages)) &&
-          rubricVersionHash === presetRubricHash,
+        canUsePresetSnapshot,
       },
       { status: quota.status }
     );
@@ -256,17 +259,15 @@ export async function POST(req: Request) {
     return NextResponse.json(result);
   } catch (err) {
     const code = err instanceof Error ? err.message : "LLM_ERROR";
-    const status = code === "GEMINI_API_KEY_NOT_CONFIGURED" ? 503 : 502;
+    const status = code === "LLM_API_KEY_NOT_CONFIGURED" ? 503 : 502;
     return NextResponse.json(
       {
         error: code,
         message:
-          code === "GEMINI_API_KEY_NOT_CONFIGURED"
-            ? "Chưa cấu hình GEMINI_API_KEY. Bạn có thể chuyển sang Demo Snapshot với 5 bài mẫu HACK@HUSTLY."
-            : "Lỗi gọi Gemini API khi phản biện bản nháp. Vui lòng thử lại.",
-        canUsePresetSnapshot:
-          Boolean(matchPresetSampleCode(pages)) &&
-          rubricVersionHash === presetRubricHash,
+          code === "LLM_API_KEY_NOT_CONFIGURED"
+            ? "Chưa cấu hình GROQ_API_KEY (hoặc GEMINI_API_KEY). Bạn có thể chuyển sang Demo Snapshot với 5 bài mẫu HACK@HUSTLY."
+            : `Lỗi gọi Live AI khi phản biện bản nháp (${code}). Vui lòng thử lại.`,
+        canUsePresetSnapshot,
       },
       { status }
     );

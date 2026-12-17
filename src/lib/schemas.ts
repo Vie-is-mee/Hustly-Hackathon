@@ -1,11 +1,15 @@
 import { z } from "zod";
 
-// === GLOBAL HARD CONSTRAINTS (v2.0 Consensus) ===
+// === GLOBAL HARD CONSTRAINTS (v2.1 Hardened) ===
 export const MAX_PAGES_PER_PDF = 20;
 export const MAX_CHARS_PER_PDF = 60_000;
 export const MIN_CHARS_PER_TEXT_PAGE = 50;
 export const MAX_REQUEST_JSON_BYTES = 250_000;
-export const MAX_BATCH_FILES_MVP = 5;
+export const MAX_BATCH_FILES_MVP = 8;
+
+// Evidence quote integrity thresholds (prevents trivial 1-word/4-char EXACT matches)
+export const MIN_QUOTE_CHARS = 18;
+export const MIN_QUOTE_WORDS = 4;
 
 export const NOT_FOUND_COPY =
   "Chưa tìm thấy dẫn chứng trong tài liệu — BGK cần tự kiểm tra";
@@ -92,14 +96,29 @@ export type QuoteVerificationStatus = z.infer<
   typeof QuoteVerificationStatusSchema
 >;
 
+// Neutral distinction between observed factual claims vs. future goals/plans
+export const ClaimTypeSchema = z.enum(["FACTUAL_CLAIM", "GOAL_OR_PLAN"]);
+export type ClaimType = z.infer<typeof ClaimTypeSchema>;
+
+// Tri-state human judge decision per extracted quote
+export const JudgeEvidenceDecisionSchema = z.enum([
+  "PENDING",
+  "CONFIRMED",
+  "REJECTED",
+]);
+export type JudgeEvidenceDecision = z.infer<typeof JudgeEvidenceDecisionSchema>;
+
 export const EvidenceItemSchema = z.object({
   id: z.string().min(1),
   criterionId: z.string().min(1),
   pageNumber: z.number().int().min(1),
   quote: z.string().min(1),
   verification: QuoteVerificationStatusSchema,
+  claimType: ClaimTypeSchema.optional().default("FACTUAL_CLAIM"),
   pageCorrected: z.boolean().optional(),
+  duplicatePages: z.boolean().optional(),
   matchedPages: z.array(z.number().int().min(1)).optional(),
+  judgeDecision: JudgeEvidenceDecisionSchema.optional().default("PENDING"),
   judgeConfirmedRelevant: z.boolean(),
 });
 export type EvidenceItem = z.infer<typeof EvidenceItemSchema>;
@@ -131,7 +150,7 @@ export const AdvisoryFlagSchema = z.object({
 export type AdvisoryFlag = z.infer<typeof AdvisoryFlagSchema>;
 
 export const TokenUsageMetricsSchema = z.object({
-  provider: z.enum(["gemini-2.5-flash", "demo-snapshot"]),
+  provider: z.enum(["groq", "gemini", "demo-snapshot"]),
   modelName: z.string(),
   inputTokens: z.number().int().min(0),
   outputTokens: z.number().int().min(0),
@@ -159,6 +178,7 @@ export const StudentCriterionGapSchema = z.object({
       pageNumber: z.number().int().min(1),
       quote: z.string().min(1),
       verification: z.enum(["EXACT", "AMBIGUOUS"]),
+      claimType: ClaimTypeSchema.optional().default("FACTUAL_CLAIM"),
     })
   ),
   missingElements: z.array(z.string()),
@@ -200,6 +220,7 @@ export const FeedbackCardSchema = z.object({
   strengths: z.array(
     z.object({
       point: z.string(),
+      evidenceId: z.string().optional(),
       citationPage: z.number().int().min(1).optional(),
       citationQuote: z.string().optional(),
     })
@@ -216,6 +237,29 @@ export const FeedbackCardSchema = z.object({
   usage: TokenUsageMetricsSchema,
 });
 export type FeedbackCard = z.infer<typeof FeedbackCardSchema>;
+
+// === IMPORT / EXPORT JUDGE SESSION SCHEMA (Zod-validated!) ===
+export const ExportedJudgeSessionSchema = z.object({
+  schemaVersion: z.literal(1).default(1),
+  exportedAt: z.string(),
+  rubricTitle: z.string().min(1),
+  rubricVersionHash: z.string().optional().default(""),
+  judgeAlias: z.string().min(1).max(64),
+  evaluations: z.array(
+    z.object({
+      code: z.string().min(1).max(64),
+      fileName: z.string().optional().default(""),
+      totalPages: z.number().int().min(1).optional().default(1),
+      scores: z.record(z.string(), z.number().min(1).max(5)),
+      quickNotes: z.string().optional().default(""),
+      reviewDurationSec: z.number().nullable().optional(),
+      feedbackApproved: z.boolean().optional().default(false),
+      feedbackCard: FeedbackCardSchema.nullable().optional(),
+      evidenceMap: EvidenceMapResultSchema.nullable().optional(),
+    })
+  ),
+});
+export type ExportedJudgeSession = z.infer<typeof ExportedJudgeSessionSchema>;
 
 // === API REQUEST SCHEMAS ===
 

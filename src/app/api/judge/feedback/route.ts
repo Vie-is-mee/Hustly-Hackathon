@@ -9,6 +9,7 @@ import {
   sanitizeConfirmedEvidencesForFeedback,
   validateFeedbackGate,
 } from "@/lib/verification/feedback-gate";
+import { normalizeForMatch } from "@/lib/verification/quote-verifier";
 import { checkAtomicQuota, extractClientIp } from "@/lib/quota";
 import { buildFeedbackSynthesisPrompt } from "@/lib/llm/prompts";
 import { generateStructuredJson } from "@/lib/llm/provider";
@@ -121,21 +122,23 @@ export async function POST(req: Request) {
       temperature: 0.25,
     });
 
-    // Ensure any citationQuote emitted by LLM matches one of the sanitized confirmed quotes!
-    const allowedQuotes = new Set(sanitizedEvidences.map((e) => e.quote.trim()));
+    // Strict server lock: verify citationQuote, FORCE citationPage & evidenceId from verified record!
+    const allowedByNormQuote = new Map(
+      sanitizedEvidences.map((e) => [normalizeForMatch(e.quote), e])
+    );
     const strengths = (llmRes.data?.strengths ?? [])
       .filter((s) => s && typeof s.point === "string" && s.point.trim())
       .slice(0, 4)
       .map((s) => {
-        const cleanQuote =
-          typeof s.citationQuote === "string" &&
-          allowedQuotes.has(s.citationQuote.trim())
-            ? s.citationQuote.trim()
+        const matched =
+          typeof s.citationQuote === "string"
+            ? allowedByNormQuote.get(normalizeForMatch(s.citationQuote))
             : undefined;
         return {
           point: s.point!.trim(),
-          citationPage: cleanQuote ? s.citationPage : undefined,
-          citationQuote: cleanQuote,
+          evidenceId: matched?.id,
+          citationPage: matched?.pageNumber,
+          citationQuote: matched?.quote,
         };
       });
 
@@ -174,14 +177,14 @@ export async function POST(req: Request) {
     return NextResponse.json(card);
   } catch (err) {
     const code = err instanceof Error ? err.message : "LLM_ERROR";
-    const status = code === "GEMINI_API_KEY_NOT_CONFIGURED" ? 503 : 502;
+    const status = code === "LLM_API_KEY_NOT_CONFIGURED" ? 503 : 502;
     return NextResponse.json(
       {
         error: code,
         message:
-          code === "GEMINI_API_KEY_NOT_CONFIGURED"
-            ? "Chưa cấu hình GEMINI_API_KEY. Bạn có thể chuyển sang tạo Feedback ở chế độ Demo Snapshot."
-            : "Lỗi gọi Gemini API khi tổng hợp Feedback Card. Bạn có thể thử lại hoặc dùng chế độ Snapshot.",
+          code === "LLM_API_KEY_NOT_CONFIGURED"
+            ? "Chưa cấu hình GROQ_API_KEY (hoặc GEMINI_API_KEY). Bạn có thể tạo Feedback ở chế độ Demo Snapshot."
+            : `Lỗi gọi Live AI khi tổng hợp Feedback Card (${code}). Vui lòng thử lại hoặc dùng chế độ Snapshot.`,
         canUseSnapshotFeedback: true,
       },
       { status }

@@ -17,6 +17,7 @@ interface JudgeScoringPadProps {
   quickNotesText: string;
   onQuickNotesChange: (text: string) => void;
   confirmedCount: number;
+  isStaleRubric?: boolean;
   generating: boolean;
   onGenerateFeedback: () => void;
   hasExistingFeedback: boolean;
@@ -32,6 +33,7 @@ export function JudgeScoringPad({
   quickNotesText,
   onQuickNotesChange,
   confirmedCount,
+  isStaleRubric = false,
   generating,
   onGenerateFeedback,
   hasExistingFeedback,
@@ -154,7 +156,7 @@ export function JudgeScoringPad({
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={!gate.ok || generating}
+          disabled={!gate.ok || isStaleRubric || generating}
           onClick={onGenerateFeedback}
           className="inline-flex items-center gap-1.5 rounded-lg bg-[#F25C3B] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#d94828] disabled:cursor-not-allowed disabled:opacity-45"
         >

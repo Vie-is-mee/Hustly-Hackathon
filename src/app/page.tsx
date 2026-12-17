@@ -86,7 +86,7 @@ export default function HomePage() {
             1. Judge Workbench (BTC & BGK)
           </h2>
           <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-            Bảng lọc hợp lệ tự động, Evidence Map trung lập (tuyệt đối không chấm điểm thay BGK), bấm tiêu chí nhảy thẳng tới đúng trang PDF gốc, và duyệt xuất Feedback Card chuẩn A4.
+            Bảng lọc hợp lệ, Evidence Map trung lập (phân biệt Dữ kiện vs Mục tiêu, tô sáng trực tiếp trên PDF), Bảng Quyết Định Top-N so sánh bất đồng 2 BGK (#8 vs #9), xuất CSV và duyệt Feedback Card chuẩn A4.
           </p>
         </Link>
 

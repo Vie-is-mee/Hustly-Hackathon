@@ -16,11 +16,11 @@ import { scanAdvisoryFlags } from "@/lib/verification/advisory-scanner";
 import { verifyQuoteInPages } from "@/lib/verification/quote-verifier";
 import { checkAtomicQuota, extractClientIp } from "@/lib/quota";
 import { buildNeutralEvidencePrompt } from "@/lib/llm/prompts";
-import { generateStructuredJson } from "@/lib/llm/provider";
+import { generateStructuredJson, resolveActiveProvider } from "@/lib/llm/provider";
 import {
   getPresetEvidenceSeed,
   HACK_HUSTLY_PRESET_RUBRIC,
-  matchPresetSampleCode,
+  matchPresetSampleByHash,
 } from "@/lib/presets/hack-hustly-2026";
 
 export const maxDuration = 60;
@@ -82,9 +82,12 @@ function buildVerifiedCriteriaMap(
         pageNumber: check.pageNumber,
         quote: check.quote,
         verification: check.verification,
+        claimType: check.claimType,
         pageCorrected: check.pageCorrected || undefined,
+        duplicatePages: check.duplicatePages || undefined,
         matchedPages: check.matchedPages.length > 1 ? check.matchedPages : undefined,
-        judgeConfirmedRelevant: false, // Always defaults false; ONLY human judge sets true
+        judgeDecision: "PENDING",
+        judgeConfirmedRelevant: false, // Always defaults false; ONLY human judge confirms
       });
     }
 
@@ -167,22 +170,24 @@ export async function POST(req: Request) {
     (p) => p.extractionStatus === "MANUAL_REVIEW_REQUIRED"
   );
 
-  // Invariant #5: Snapshot mode runs strictly standalone for matched Preset HACK@HUSTLY samples
-  // and NEVER silently falls back to Live AI.
+  // Invariant #5 & P0 Fix #1: Snapshot mode requires EXACT full SHA-256 match for both content & rubric!
+  const matchedPresetCode = matchPresetSampleByHash(contentHash);
+  const canUsePresetSnapshot =
+    Boolean(matchedPresetCode) && rubricVersionHash === presetRubricHash;
+
   if (mode === "snapshot") {
-    const sampleCode = matchPresetSampleCode(pages);
-    if (!sampleCode || rubricVersionHash !== presetRubricHash) {
+    if (!canUsePresetSnapshot || !matchedPresetCode) {
       return NextResponse.json(
         {
           error: "SNAPSHOT_MISMATCH",
           message:
-            "Chế độ Demo Snapshot chỉ khả dụng cho đúng bộ 5 bài mẫu và Rubric gốc HACK@HUSTLY 2026. Với tài liệu hoặc Rubric đã chỉnh sửa, hãy dùng chế độ Live AI.",
+            "Chế độ Demo Snapshot yêu cầu khớp chính xác toàn bộ mã băm SHA-256 của 5 bài mẫu và Rubric gốc HACK@HUSTLY 2026. Mọi tài liệu mới hoặc đã sửa đổi phải chạy chế độ Live AI.",
         },
         { status: 400 }
       );
     }
 
-    const seed = getPresetEvidenceSeed(sampleCode);
+    const seed = getPresetEvidenceSeed(matchedPresetCode);
     if (!seed) {
       return NextResponse.json(
         { error: "SNAPSHOT_NOT_FOUND", message: "Không tìm thấy snapshot mẫu tương ứng." },
@@ -214,6 +219,7 @@ export async function POST(req: Request) {
   // Live AI mode: if ALL pages are scanned (0 text), don't waste an AI call!
   const hasAnyTextPage = pages.some((p) => p.extractionStatus === "TEXT_OK");
   if (!hasAnyTextPage) {
+    const active = resolveActiveProvider();
     const criteriaMap: NeutralCriterionEvidence[] = rubric.criteria.map((c) => ({
       criterionId: c.id,
       status: "MANUAL_REVIEW_REQUIRED",
@@ -228,7 +234,7 @@ export async function POST(req: Request) {
       hasScannedPages: true,
       criteriaMap,
       usage: {
-        provider: "gemini-2.5-flash",
+        provider: active?.provider ?? "demo-snapshot",
         modelName: "skipped-scanned-only",
         inputTokens: 0,
         outputTokens: 0,
@@ -247,9 +253,7 @@ export async function POST(req: Request) {
       {
         error: quota.reason,
         message: quota.message,
-        canUsePresetSnapshot:
-          Boolean(matchPresetSampleCode(pages)) &&
-          rubricVersionHash === presetRubricHash,
+        canUsePresetSnapshot,
       },
       { status: quota.status }
     );
@@ -284,17 +288,15 @@ export async function POST(req: Request) {
     return NextResponse.json(result);
   } catch (err) {
     const code = err instanceof Error ? err.message : "LLM_ERROR";
-    const status = code === "GEMINI_API_KEY_NOT_CONFIGURED" ? 503 : 502;
+    const status = code === "LLM_API_KEY_NOT_CONFIGURED" ? 503 : 502;
     return NextResponse.json(
       {
         error: code,
         message:
-          code === "GEMINI_API_KEY_NOT_CONFIGURED"
-            ? "Chưa cấu hình GEMINI_API_KEY trên server. Bạn có thể bật chế độ Demo Snapshot cho 5 bài mẫu HACK@HUSTLY hoặc thêm GEMINI_API_KEY vào .env.local."
-            : "Không thể hoàn tất phân tích từ Gemini API. Vui lòng thử lại hoặc dùng Demo Snapshot cho bộ bài mẫu.",
-        canUsePresetSnapshot:
-          Boolean(matchPresetSampleCode(pages)) &&
-          rubricVersionHash === presetRubricHash,
+          code === "LLM_API_KEY_NOT_CONFIGURED"
+            ? "Chưa cấu hình GROQ_API_KEY (hoặc GEMINI_API_KEY) trong .env.local. Bạn có thể bật Demo Snapshot cho 5 bài mẫu hoặc điền API key."
+            : `Lỗi gọi Live AI (${code}). Vui lòng thử lại hoặc dùng Demo Snapshot cho bộ bài mẫu.`,
+        canUsePresetSnapshot,
       },
       { status }
     );

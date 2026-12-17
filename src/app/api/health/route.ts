@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
-import { isGeminiConfigured } from "@/lib/llm/provider";
+import {
+  isGeminiConfigured,
+  isGroqConfigured,
+  resolveActiveProvider,
+} from "@/lib/llm/provider";
 
 export async function GET() {
+  const active = resolveActiveProvider();
+  const groqConfigured = isGroqConfigured();
   const geminiConfigured = isGeminiConfigured();
   const redisConfigured = Boolean(
     process.env.UPSTASH_REDIS_REST_URL?.trim() &&
@@ -14,10 +20,12 @@ export async function GET() {
 
   return NextResponse.json({
     ok: true,
+    provider: active?.provider ?? null,
+    model: active?.model ?? "qwen/qwen3.8-27b",
+    groqConfigured,
     geminiConfigured,
     redisConfigured,
     quotaReady,
-    liveReady: geminiConfigured && quotaReady,
-    model: process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash",
+    liveReady: Boolean(active) && quotaReady,
   });
 }

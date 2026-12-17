@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -24,6 +24,10 @@ export default function RubricEditorPage() {
     type: "ok" | "error";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    setDraft(rubric);
+  }, [rubric.versionHash]);
 
   const weightSum = draft.criteria.reduce((s, c) => s + Number(c.weight || 0), 0);
 

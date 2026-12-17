@@ -18,8 +18,8 @@ Yêu cầu: **Node.js ≥ 20** (đã kiểm thử trên Node `v22.20.0`).
 npm install
 
 # 2. Cấu hình biến môi trường (tùy chọn — có thể thử ngay chế độ Demo Snapshot không cần key!)
-cp .env.example .env.local
-# Điền GEMINI_API_KEY vào .env.local để bật Live AI (Gemini 2.5 Flash)
+# Mở file .env.local (đã gitignore) và điền GROQ_API_KEY (mặc định dùng qwen/qwen3.8-27b)
+# hoặc GEMINI_API_KEY (fallback)
 
 # 3. Chạy bộ kiểm thử tự động (Vitest)
 npm test
@@ -32,8 +32,8 @@ npm run dev
 ## Deploy lên Vercel (hoặc Render)
 1. Kết nối repo lên **Vercel** (Next.js 15 nhận diện tự động).
 2. Thêm biến môi trường:
-   - `GEMINI_API_KEY`: API key lấy tại Google AI Studio (`gemini-2.5-flash`).
-   - **Khuyến nghị trên Vercel:** Thêm **Upstash Redis (Free)** trong tab *Storage* của Vercel (tự nạp `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN`) để khóa hạn mức nguyên tử dùng chung (`10 req/phút/IP`, `250 lượt/ngày`).
+   - `GROQ_API_KEY`: API key lấy tại https://console.groq.com/keys (mặc định `GROQ_MODEL=qwen/qwen3.8-27b`, `GROQ_REASONING_EFFORT=none`). *(Hỗ trợ tùy chọn `GEMINI_API_KEY` làm fallback.)*
+   - **Khuyến nghị trên Vercel:** Thêm **Upstash Redis (Free)** trong tab *Storage* của Vercel (tự nạp `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN`) để khóa hạn mức nguyên tử dùng chung (`15 req/phút/IP`, `500 lượt/ngày`).
    - *(Nếu deploy trên 1 container Render duy nhất chưa dùng Redis, đặt `QUOTA_MODE=single_instance`.)*
 
 ## Tài liệu Kiến trúc & Lộ trình

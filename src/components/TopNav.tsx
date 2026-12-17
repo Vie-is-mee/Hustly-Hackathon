@@ -15,6 +15,10 @@ export function TopNav() {
   const pathname = usePathname();
   const { aiMode, setAiMode, health, telemetry } = useWorkspace();
 
+  const providerLabel = health.provider
+    ? `${health.provider.toUpperCase()} · ${health.model}`
+    : "Chưa gắn API key";
+
   return (
     <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
@@ -27,7 +31,7 @@ export function TopNav() {
               <div className="flex items-center gap-1.5 font-display text-sm font-bold text-[#0D2438]">
                 hustly<span className="text-[#F25C3B]">.rubric</span>
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
-                  Enhance MVP
+                  v2.1
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
@@ -69,7 +73,7 @@ export function TopNav() {
           {telemetry.totalCalls > 0 && (
             <div
               className="hidden items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600 lg:flex"
-              title="Tổng token và chi phí thực đo từ Gemini usageMetadata trong phiên này"
+              title="Tổng token và chi phí tham khảo đo thực tế từ API trong phiên này"
             >
               <Database className="h-3 w-3 text-slate-400" />
               <span>
@@ -91,8 +95,8 @@ export function TopNav() {
               }`}
               title={
                 health.liveReady
-                  ? `Đang kết nối Live AI (${health.model})`
-                  : "Cần GEMINI_API_KEY (+ Redis trên Vercel) để chạy Live AI"
+                  ? `Đang kết nối Live AI (${providerLabel})`
+                  : "Điền GROQ_API_KEY (hoặc GEMINI_API_KEY) vào .env.local để bật Live AI"
               }
             >
               <Sparkles className="h-3 w-3" />
@@ -113,9 +117,9 @@ export function TopNav() {
                   ? "bg-[#0D2438] text-white shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
-              title="Chế độ Demo Snapshot độc lập cho bộ 5 bài mẫu HACK@HUSTLY (không cần API key)"
+              title="Chế độ Demo Snapshot độc lập (khóa SHA-256 cho 5 bài mẫu HACK@HUSTLY)"
             >
-              Demo Snapshot
+              Snapshot
             </button>
           </div>
         </div>

@@ -19,6 +19,7 @@ export function sanitizeConfirmedEvidencesForFeedback(
   return evidences.filter((item) => {
     if (!validCriterionIds.has(item.criterionId)) return false;
     if (item.verification !== "EXACT") return false;
+    if (item.judgeDecision === "REJECTED") return false;
     if (!item.judgeConfirmedRelevant) return false;
     if (!item.quote || item.quote.trim().length < 4) return false;
 
