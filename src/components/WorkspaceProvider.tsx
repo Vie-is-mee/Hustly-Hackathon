@@ -25,7 +25,9 @@ import { computeRubricVersionHash } from "@/lib/canonical-hash";
 import { extractPdfUrlClient } from "@/lib/pdf/client-extractor";
 
 const JUDGE_SESSION_KEY = "hrl_judge_session_v2";
+const STUDENT_SESSION_KEY = "hrl_student_draft_v1";
 const RUBRIC_SESSION_KEY = "hrl_rubric_session_v2";
+const AI_MODE_SESSION_KEY = "hrl_ai_mode_v1";
 const THEME_STORAGE_KEY = "hrl_theme_v1";
 
 export type UiTheme = "dark" | "light";
@@ -33,6 +35,8 @@ export type UiTheme = "dark" | "light";
 export interface JudgeSubmissionState {
   code: string;
   fileName: string;
+  /** Original uploaded file name kept only for F5 re-attach hint; never displayed during blind judging. */
+  originalFileName?: string;
   scenarioTag?: string;
   presetPdfUrl?: string;
   pages: PageContent[];
@@ -48,6 +52,7 @@ export interface JudgeSubmissionState {
 
 export interface StudentDraftState {
   fileName: string;
+  presetPdfUrl?: string;
   pages: PageContent[];
   totalPages: number;
   pdfBytes: Uint8Array;
@@ -102,6 +107,9 @@ interface WorkspaceContextValue {
   secondJudgeSession: ExportedJudgeSession | null;
   setSecondJudgeSession: (s: ExportedJudgeSession | null) => void;
   restoredFromStorage: boolean;
+  dismissRestoredBanner: () => void;
+  storageWarning: string | null;
+  dismissStorageWarning: () => void;
   clearJudgeSession: () => void;
 
   // Workflow 2: Student Private Preflight (Strictly separated ephemeral slice)
@@ -114,7 +122,7 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [rubric, setRubricState] = useState<RubricSpec>(HACK_HUSTLY_PRESET_RUBRIC);
-  const [aiMode, setAiMode] = useState<"live" | "snapshot">("snapshot");
+  const [aiMode, setAiModeState] = useState<"live" | "snapshot">("snapshot");
   const [theme, setTheme] = useState<UiTheme>("dark");
   const [health, setHealth] = useState<HealthStatus>({
     checked: false,
@@ -139,9 +147,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [secondJudgeSession, setSecondJudgeSession] =
     useState<ExportedJudgeSession | null>(null);
   const [restoredFromStorage, setRestoredFromStorage] = useState(false);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [studentDraft, setStudentDraft] = useState<StudentDraftState | null>(null);
 
   const hydratedRef = useRef(false);
+
+  const setAiMode = useCallback((mode: "live" | "snapshot") => {
+    setAiModeState(mode);
+    try {
+      window.sessionStorage.setItem(AI_MODE_SESSION_KEY, mode);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Sync optional light/dark theme (default: dark, matching hustlyspace.com)
   useEffect(() => {
@@ -215,26 +233,27 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             const presetMap = new Map(
               HACK_HUSTLY_SAMPLE_SUBMISSIONS.map((p) => [p.code, p.pdfUrl])
             );
-            const restored: JudgeSubmissionState[] = [];
-            for (const item of parsed.submissions) {
-              const pdfUrl = item.presetPdfUrl ?? presetMap.get(item.code);
-              let pdfBytes: Uint8Array = new Uint8Array(0);
-              if (pdfUrl) {
-                try {
-                  const ext = await extractPdfUrlClient(pdfUrl, item.fileName);
-                  pdfBytes = ext.pdfBytes;
-                } catch {
-                  // Keep text/scores even if sample PDF fetch fails temporarily
+            const restored = await Promise.all(
+              parsed.submissions.map(async (item) => {
+                const pdfUrl = item.presetPdfUrl ?? presetMap.get(item.code);
+                let pdfBytes: Uint8Array = new Uint8Array(0);
+                if (pdfUrl) {
+                  try {
+                    const ext = await extractPdfUrlClient(pdfUrl, item.fileName);
+                    pdfBytes = ext.pdfBytes;
+                  } catch {
+                    // Keep text/scores even if sample PDF fetch fails temporarily
+                  }
                 }
-              }
-              restored.push({
-                ...item,
-                presetPdfUrl: pdfUrl,
-                pdfBytes,
-                scores: item.scores ?? {},
-                quickNotesText: item.quickNotesText ?? "",
-              });
-            }
+                return {
+                  ...item,
+                  presetPdfUrl: pdfUrl,
+                  pdfBytes,
+                  scores: item.scores ?? {},
+                  quickNotesText: item.quickNotesText ?? "",
+                } as JudgeSubmissionState;
+              })
+            );
             if (active && restored.length > 0) {
               setJudgeSubmissions(restored);
               setActiveJudgeCode(parsed.activeJudgeCode ?? restored[0].code);
@@ -248,6 +267,23 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         }
       } catch {
         // Ignore malformed sessionStorage
+      }
+      try {
+        const savedStudentRaw = window.sessionStorage.getItem(STUDENT_SESSION_KEY);
+        if (savedStudentRaw && active) {
+          const parsedStudent = JSON.parse(savedStudentRaw) as Omit<
+            StudentDraftState,
+            "pdfBytes"
+          >;
+          if (parsedStudent && Array.isArray(parsedStudent.pages) && parsedStudent.pages.length > 0) {
+            setStudentDraft({
+              ...parsedStudent,
+              pdfBytes: new Uint8Array(0),
+            });
+          }
+        }
+      } catch {
+        // ignore malformed student draft
       } finally {
         hydratedRef.current = true;
       }
@@ -268,9 +304,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           redisConfigured: Boolean(d.redisConfigured),
           quotaReady: Boolean(d.quotaReady),
           liveReady,
-          model: d.model || "qwen/qwen3.8-27b",
+          model: d.model || "gemini-3.5-flash-lite",
         });
-        setAiMode(liveReady ? "live" : "snapshot");
+        let savedMode: string | null = null;
+        try {
+          savedMode = window.sessionStorage.getItem(AI_MODE_SESSION_KEY);
+        } catch {
+          savedMode = null;
+        }
+        if (savedMode === "live" || savedMode === "snapshot") {
+          setAiModeState(savedMode);
+        } else {
+          setAiModeState(liveReady ? "live" : "snapshot");
+        }
       })
       .catch(() => {
         if (active) setHealth((prev) => ({ ...prev, checked: true }));
@@ -296,6 +342,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         submissions: judgeSubmissions.map((s) => ({
           code: s.code,
           fileName: s.fileName,
+          originalFileName: s.originalFileName,
           scenarioTag: s.scenarioTag,
           presetPdfUrl: s.presetPdfUrl,
           pages: s.pages,
@@ -309,10 +356,35 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         })),
       };
       window.sessionStorage.setItem(JUDGE_SESSION_KEY, JSON.stringify(serializable));
+      setStorageWarning(null);
     } catch {
-      // sessionStorage quota exceeded: stay safely in memory without crashing
+      setStorageWarning(
+        "Bộ nhớ tạm của trình duyệt đã đầy — hãy bấm Xuất JSON để sao lưu điểm chấm trước khi tải lại trang."
+      );
     }
   }, [judgeSubmissions, activeJudgeCode, judgeAlias, secondJudgeSession]);
+
+  // Persist student draft metadata (excluding heavy binary PDF bytes) across F5
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    try {
+      if (!studentDraft) {
+        window.sessionStorage.removeItem(STUDENT_SESSION_KEY);
+        return;
+      }
+      const serializable = {
+        fileName: studentDraft.fileName,
+        presetPdfUrl: studentDraft.presetPdfUrl,
+        pages: studentDraft.pages,
+        totalPages: studentDraft.totalPages,
+        prototypeUrl: studentDraft.prototypeUrl,
+        sparringResult: studentDraft.sparringResult,
+      };
+      window.sessionStorage.setItem(STUDENT_SESSION_KEY, JSON.stringify(serializable));
+    } catch {
+      // ignore quota overflow for student draft
+    }
+  }, [studentDraft]);
 
   const setRubric = useCallback(async (next: RubricSpec) => {
     const versionHash = await computeRubricVersionHash(next.criteria, next.rules);
@@ -357,7 +429,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const clearStudentSession = useCallback(() => {
     setStudentDraft(null);
+    try {
+      window.sessionStorage.removeItem(STUDENT_SESSION_KEY);
+    } catch {
+      // ignore
+    }
   }, []);
+
+  const dismissRestoredBanner = useCallback(() => setRestoredFromStorage(false), []);
+  const dismissStorageWarning = useCallback(() => setStorageWarning(null), []);
 
   return (
     <WorkspaceContext.Provider
@@ -380,6 +460,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         secondJudgeSession,
         setSecondJudgeSession,
         restoredFromStorage,
+        dismissRestoredBanner,
+        storageWarning,
+        dismissStorageWarning,
         clearJudgeSession,
         studentDraft,
         setStudentDraft,

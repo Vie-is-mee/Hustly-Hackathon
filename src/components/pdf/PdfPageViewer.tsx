@@ -4,10 +4,14 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
+  Crosshair,
+  FileText,
+  Loader2,
+  Maximize2,
+  Upload,
+  X,
   ZoomIn,
   ZoomOut,
-  FileText,
-  Crosshair,
 } from "lucide-react";
 import { normalizePreservingNumbers } from "@/lib/verification/quote-verifier";
 
@@ -21,13 +25,17 @@ interface HighlightRect {
 interface PdfPageViewerProps {
   pdfBytes: Uint8Array;
   fileName: string;
+  originalFileName?: string;
   currentPage: number;
   totalPages: number;
   onPageChange: (page: number) => void;
+  onReattachPdf?: (file: File) => void;
+  onClearBanner?: () => void;
   activeQuoteBanner?: {
     criterionName: string;
     quote: string;
     pageNumber: number;
+    variant?: "exact" | "ambiguous" | "advisory";
     nonce?: number;
   } | null;
 }
@@ -149,16 +157,34 @@ function locateQuoteRects(
 export function PdfPageViewer({
   pdfBytes,
   fileName,
+  originalFileName,
   currentPage,
   totalPages,
   onPageChange,
+  onReattachPdf,
+  onClearBanner,
   activeQuoteBanner,
 }: PdfPageViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const docCacheRef = useRef<{ bytes: Uint8Array; doc: PdfDocHandle } | null>(null);
+  const docCacheRef = useRef<{ bytes: Uint8Array; doc: PdfDocHandle } | null>(
+    null
+  );
+  const pageTextCacheRef = useRef<{
+    doc: PdfDocHandle;
+    pageNumber: number;
+    items: any[];
+  } | null>(null);
+  const lastViewportRef = useRef<{
+    pageNumber: number;
+    scale: number;
+    viewport: any;
+  } | null>(null);
 
-  const [scale, setScale] = useState<number>(1.05);
+  const [scale, setScale] = useState<number>(1.0);
+  const [fitMode, setFitMode] = useState<boolean>(true);
+  const [pageBaseWidth, setPageBaseWidth] = useState<number>(595);
+  const [loadingDoc, setLoadingDoc] = useState<boolean>(false);
   const [rendering, setRendering] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<boolean>(false);
@@ -167,8 +193,26 @@ export function PdfPageViewer({
     "idle" | "located" | "banner_only"
   >("idle");
   const [docReadyTick, setDocReadyTick] = useState(0);
+  const [renderTick, setRenderTick] = useState(0);
 
-  // Cache PDFDocumentProxy per pdfBytes reference (prevents flicker & re-parsing on zoom/page jump!)
+  // Auto-fit PDF width to container via ResizeObserver so 0px is silently clipped at 1024/768/390px
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el || !fitMode) return;
+    const recompute = () => {
+      const avail = el.clientWidth - 32;
+      if (avail <= 120 || pageBaseWidth <= 0) return;
+      const next = Math.max(0.5, Math.min(1.6, Number((avail / pageBaseWidth).toFixed(2))));
+      setScale((prev) => (Math.abs(prev - next) >= 0.02 ? next : prev));
+    };
+    recompute();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(recompute);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fitMode, pageBaseWidth]);
+
+  // Cache PDFDocumentProxy per pdfBytes reference
   useEffect(() => {
     let cancelled = false;
 
@@ -178,6 +222,8 @@ export function PdfPageViewer({
           docCacheRef.current.doc.destroy().catch(() => {});
           docCacheRef.current = null;
         }
+        pageTextCacheRef.current = null;
+        setLoadingDoc(false);
         setDocReadyTick((t) => t + 1);
         return;
       }
@@ -185,8 +231,11 @@ export function PdfPageViewer({
 
       const prev = docCacheRef.current;
       docCacheRef.current = null;
+      pageTextCacheRef.current = null;
       if (prev) prev.doc.destroy().catch(() => {});
 
+      setLoadingDoc(true);
+      setError(null);
       try {
         const pdfjs = await import("pdfjs-dist");
         if (!pdfWorkerReady) {
@@ -200,6 +249,13 @@ export function PdfPageViewer({
           return;
         }
         docCacheRef.current = { bytes: pdfBytes, doc };
+        try {
+          const p1 = await doc.getPage(1);
+          const vp1 = p1.getViewport({ scale: 1 });
+          if (!cancelled && vp1?.width) setPageBaseWidth(vp1.width);
+        } catch {
+          // keep default A4 width
+        }
         setDocReadyTick((t) => t + 1);
       } catch (err) {
         if (!cancelled) {
@@ -207,6 +263,8 @@ export function PdfPageViewer({
             err instanceof Error ? err.message : "Không thể mở tệp PDF."
           );
         }
+      } finally {
+        if (!cancelled) setLoadingDoc(false);
       }
     }
 
@@ -236,7 +294,7 @@ export function PdfPageViewer({
     setHighlightStatus("idle");
   }, [activeQuoteBanner]);
 
-  // Render active page + compute item-level bounding-box overlay + auto-scroll
+  // Render active page canvas (decoupled from activeQuoteBanner so switching quotes on same page never flickers!)
   useEffect(() => {
     let cancelled = false;
     let renderTask: { cancel?: () => void } | null = null;
@@ -248,9 +306,17 @@ export function PdfPageViewer({
       setRendering(true);
       setError(null);
       try {
-        const safePage = Math.max(1, Math.min(currentPage, cached.doc.numPages));
+        const safePage = Math.max(
+          1,
+          Math.min(currentPage, cached.doc.numPages)
+        );
         const page = await cached.doc.getPage(safePage);
         if (cancelled) return;
+
+        const baseVp = page.getViewport({ scale: 1 });
+        if (baseVp?.width && Math.abs(baseVp.width - pageBaseWidth) > 2) {
+          setPageBaseWidth(baseVp.width);
+        }
 
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const viewport = page.getViewport({ scale });
@@ -270,35 +336,24 @@ export function PdfPageViewer({
         await task.promise;
         if (cancelled) return;
 
-        // Compute visual bounding-box highlight for active quote on this page
-        if (activeQuoteBanner && activeQuoteBanner.pageNumber === safePage) {
+        if (
+          pageTextCacheRef.current?.doc !== cached.doc ||
+          pageTextCacheRef.current?.pageNumber !== safePage
+        ) {
           const textContent = await page.getTextContent();
           if (cancelled) return;
-          const rects = locateQuoteRects(
-            textContent.items,
-            activeQuoteBanner.quote,
-            viewport
-          );
-          setHighlightRects(rects);
-          if (rects.length > 0) {
-            setHighlightStatus("located");
-            const minTop = Math.min(...rects.map((r) => r.top));
-            if (scrollContainerRef.current) {
-              scrollContainerRef.current.scrollTo({
-                top: Math.max(0, minTop - 90),
-                behavior: "smooth",
-              });
-            }
-          } else {
-            setHighlightStatus("banner_only");
-          }
-        } else {
-          setHighlightRects([]);
-          setHighlightStatus("idle");
+          pageTextCacheRef.current = {
+            doc: cached.doc,
+            pageNumber: safePage,
+            items: textContent.items,
+          };
         }
+        lastViewportRef.current = { pageNumber: safePage, scale, viewport };
+        setRenderTick((t) => t + 1);
       } catch (err) {
         if (!cancelled) {
-          const msg = err instanceof Error ? err.message : "Lỗi hiển thị trang PDF";
+          const msg =
+            err instanceof Error ? err.message : "Lỗi hiển thị trang PDF";
           if (!msg.toLowerCase().includes("cancel")) {
             setError(msg);
           }
@@ -313,7 +368,46 @@ export function PdfPageViewer({
       cancelled = true;
       renderTask?.cancel?.();
     };
-  }, [docReadyTick, currentPage, scale, activeQuoteBanner]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docReadyTick, currentPage, scale]);
+
+  // Compute bounding-box overlay without redrawing canvas
+  useEffect(() => {
+    const vpInfo = lastViewportRef.current;
+    const textInfo = pageTextCacheRef.current;
+    if (
+      !activeQuoteBanner ||
+      !vpInfo ||
+      !textInfo ||
+      vpInfo.pageNumber !== activeQuoteBanner.pageNumber ||
+      textInfo.pageNumber !== activeQuoteBanner.pageNumber
+    ) {
+      setHighlightRects([]);
+      setHighlightStatus(activeQuoteBanner ? "banner_only" : "idle");
+      return;
+    }
+    const rects = locateQuoteRects(
+      textInfo.items,
+      activeQuoteBanner.quote,
+      vpInfo.viewport
+    );
+    setHighlightRects(rects);
+    if (rects.length > 0) {
+      setHighlightStatus("located");
+      const minTop = Math.min(...rects.map((r) => r.top));
+      if (scrollContainerRef.current) {
+        const reduced =
+          typeof window !== "undefined" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        scrollContainerRef.current.scrollTo({
+          top: Math.max(0, minTop - 90),
+          behavior: reduced ? "auto" : "smooth",
+        });
+      }
+    } else {
+      setHighlightStatus("banner_only");
+    }
+  }, [activeQuoteBanner, renderTick]);
 
   const missingBinary = !pdfBytes || pdfBytes.byteLength === 0;
 
@@ -364,26 +458,40 @@ export function PdfPageViewer({
 
           <button
             type="button"
-            onClick={() =>
-              setScale((s) => Math.max(0.75, Number((s - 0.15).toFixed(2))))
-            }
-            className="h-btn-icon h-7 w-7"
+            disabled={scale <= 0.5}
+            onClick={() => {
+              setFitMode(false);
+              setScale((s) => Math.max(0.5, Number((s - 0.15).toFixed(2))));
+            }}
+            className="h-btn-icon h-8 w-8"
             aria-label="Thu nhỏ"
           >
-            <ZoomOut className="h-3.5 w-3.5" />
+            <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
-          <span className="font-num w-10 text-center text-[11px] font-semibold text-[var(--h-ink-muted)]">
+          <span className="font-num w-11 text-center text-xs font-semibold text-[var(--h-ink-muted)]">
             {Math.round(scale * 100)}%
           </span>
           <button
             type="button"
-            onClick={() =>
-              setScale((s) => Math.min(1.6, Number((s + 0.15).toFixed(2))))
-            }
-            className="h-btn-icon h-7 w-7"
+            disabled={scale >= 1.8}
+            onClick={() => {
+              setFitMode(false);
+              setScale((s) => Math.min(1.8, Number((s + 0.15).toFixed(2))));
+            }}
+            className="h-btn-icon h-8 w-8"
             aria-label="Phóng to"
           >
-            <ZoomIn className="h-3.5 w-3.5" />
+            <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setFitMode(true)}
+            aria-pressed={fitMode}
+            className="h-btn-icon h-8 w-8"
+            title="Tự vừa chiều rộng khung xem"
+            aria-label="Vừa chiều rộng khung xem"
+          >
+            <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -391,7 +499,8 @@ export function PdfPageViewer({
       {/* Active Quote Verification Banner */}
       {activeQuoteBanner && (
         <div
-          className="border-b px-4 py-3 text-xs transition-colors duration-500"
+          role="status"
+          className="border-b px-4 py-3 text-xs transition-colors duration-300"
           style={{
             borderColor: flash
               ? "var(--h-coral-border)"
@@ -403,21 +512,37 @@ export function PdfPageViewer({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-num inline-flex items-center gap-1.5 font-bold text-[var(--h-ink)]">
-              <Crosshair className="h-3.5 w-3.5 text-[var(--h-coral-text)]" />
+              <Crosshair
+                className="h-3.5 w-3.5 text-[var(--h-coral-text)]"
+                aria-hidden="true"
+              />
               {activeQuoteBanner.criterionName} · Trang{" "}
               {activeQuoteBanner.pageNumber}
             </span>
-            <span
-              className={`h-pill font-num text-[10px] ${
-                highlightStatus === "located"
-                  ? "h-pill-green"
-                  : "h-pill-amber"
-              }`}
-            >
-              {highlightStatus === "located"
-                ? `Đã tô sáng trực tiếp (${highlightRects.length} dòng)`
-                : "Đã xác minh trên trang — đối chiếu bằng mắt"}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`h-tag font-num ${
+                  highlightStatus === "located" ? "h-tag-green" : "h-tag-amber"
+                }`}
+              >
+                {highlightStatus === "located"
+                  ? `Đã tô sáng trực tiếp (${highlightRects.length} dòng)`
+                  : activeQuoteBanner.variant === "advisory" ||
+                      activeQuoteBanner.variant === "ambiguous"
+                    ? "Không tự tô sáng được — vui lòng đối chiếu trang gốc"
+                    : "Đã đối chiếu trên trang — vui lòng kiểm tra bằng mắt"}
+              </span>
+              {onClearBanner && (
+                <button
+                  type="button"
+                  onClick={onClearBanner}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--h-ink-2)] transition-colors hover:bg-black/10"
+                  aria-label="Đóng thanh định vị trích dẫn"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
           <p className="mt-1.5 italic leading-relaxed text-[var(--h-ink)]">
             “{activeQuoteBanner.quote}”
@@ -425,35 +550,60 @@ export function PdfPageViewer({
         </div>
       )}
 
-      {/* Canvas Container + Bounding-Box Overlay (crisp white paper inside dark desk) */}
+      {/* Canvas Container + Bounding-Box Overlay (shrink-0 + mx-auto avoids silent clipping at narrow widths) */}
       <div
         ref={scrollContainerRef}
         className="relative flex-1 overflow-auto p-4"
         style={{ backgroundColor: "var(--h-pdf-stage)" }}
       >
         {missingBinary ? (
-          <div className="h-alert h-alert-amber p-5 text-center text-xs">
+          <div className="h-alert h-alert-amber mx-auto max-w-md p-5 text-center text-xs">
             <p className="font-bold">
-              Phiên chấm đã được phục hồi sau khi tải lại trang (F5)
+              Phiên chấm đã được phục hồi sau khi tải lại trang
             </p>
-            <p className="mt-1 text-[11px] opacity-90">
-              Điểm số, ghi chú và Evidence Map của file tải lên thủ công này vẫn
-              còn nguyên. Để xem lại hình ảnh PDF gốc, hãy tải lại file{" "}
-              <strong>{fileName}</strong>.
+            <p className="mt-1.5 leading-relaxed">
+              Điểm số, ghi chú và dẫn chứng vẫn còn nguyên. Để xem lại hình ảnh
+              PDF gốc của đội này (tệp gốc:{" "}
+              <strong>{originalFileName || fileName}</strong>), hãy gắn lại trực
+              tiếp mà không tạo dòng trùng:
             </p>
+            {onReattachPdf && (
+              <label className="h-btn h-btn-white mt-4 cursor-pointer px-4 py-2 text-xs focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--h-focus-border)]">
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Gắn lại file PDF</span>
+                <input
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) onReattachPdf(f);
+                  }}
+                  className="sr-only"
+                />
+              </label>
+            )}
           </div>
         ) : error ? (
-          <div className="h-alert h-alert-red p-4 text-xs">{error}</div>
+          <div role="alert" className="h-alert h-alert-red p-4 text-xs">
+            {error}
+          </div>
         ) : (
-          <div className="flex justify-center">
+          <div className="min-w-full">
             <div
-              className={`relative inline-block overflow-hidden rounded-lg bg-white shadow-xl transition-all ${
-                flash
-                  ? "ring-2 ring-[#FF858F]"
-                  : "ring-1 ring-black/15"
-              }`}
+              className="relative mx-auto w-fit shrink-0 overflow-hidden rounded-lg bg-white shadow-xl transition-shadow"
+              style={{
+                boxShadow: flash
+                  ? "0 0 0 2px var(--h-highlight-ring), 0 18px 36px -18px rgba(0,0,0,0.65)"
+                  : "0 0 0 1px rgba(0,0,0,0.16), 0 18px 36px -18px rgba(0,0,0,0.6)",
+              }}
             >
-              <canvas ref={canvasRef} className="block" />
+              <canvas
+                ref={canvasRef}
+                role="img"
+                aria-label={`Trang ${currentPage} trên ${totalPages} của tệp ${fileName}`}
+                className="block"
+              />
 
               {/* Item-level translucent highlight rectangles directly over matched lines */}
               {highlightRects.length > 0 && (
@@ -466,20 +616,27 @@ export function PdfPageViewer({
                         top: `${r.top}px`,
                         width: `${r.width}px`,
                         height: `${r.height}px`,
+                        backgroundColor: flash
+                          ? "var(--h-highlight-flash)"
+                          : "rgba(252, 211, 77, 0.45)",
+                        boxShadow: flash
+                          ? "0 0 0 1px var(--h-highlight-flash-ring)"
+                          : "0 0 0 1px rgba(245, 158, 11, 0.48)",
                       }}
-                      className={`absolute rounded-xs transition-opacity duration-500 ${
-                        flash
-                          ? "bg-[#FF5B6B]/35 ring-1 ring-[#FF5B6B]/75"
-                          : "bg-amber-300/45 ring-1 ring-amber-500/45"
-                      }`}
+                      className="absolute rounded-xs transition-opacity duration-300"
                     />
                   ))}
                 </div>
               )}
 
-              {rendering && (
-                <div className="absolute inset-0 flex items-center justify-center bg-white/70 text-xs font-medium text-slate-700">
-                  Đang dựng trang {currentPage}...
+              {(loadingDoc || rendering) && (
+                <div className="absolute inset-0 flex min-h-[240px] min-w-[240px] items-center justify-center gap-2 bg-white/80 text-xs font-medium text-slate-800">
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>
+                    {loadingDoc
+                      ? "Đang mở tệp PDF..."
+                      : `Đang dựng trang ${currentPage}...`}
+                  </span>
                 </div>
               )}
             </div>

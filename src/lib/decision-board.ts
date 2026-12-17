@@ -17,6 +17,7 @@ export interface CriterionDisagreement {
 
 export interface LeaderboardRow {
   rank: number | null;
+  isTied?: boolean;
   code: string;
   fileName: string;
   judge1Score: number | null;
@@ -187,16 +188,38 @@ export function buildLeaderboard(
     return b.confirmedQuotesCount - a.confirmedQuotesCount || a.code.localeCompare(b.code);
   });
 
-  let rankCounter = 1;
-  const rows = rawRows.map((r) => {
+  const rows = rawRows.map((r, idx) => {
     if (r.finalScore === null) return r;
-    const assignedRank = rankCounter++;
+    const prev = idx > 0 ? rawRows[idx - 1] : null;
+    const next = idx < rawRows.length - 1 ? rawRows[idx + 1] : null;
+    const sameAsPrev =
+      prev !== null &&
+      prev.finalScore !== null &&
+      Math.abs(prev.finalScore - r.finalScore) < 0.01;
+    const sameAsNext =
+      next !== null &&
+      next.finalScore !== null &&
+      Math.abs(next.finalScore - r.finalScore) < 0.01;
+    const position = idx + 1;
     return {
       ...r,
-      rank: assignedRank,
-      inShortlist: assignedRank <= cutoffN,
+      rank: position,
+      isTied: sameAsPrev || sameAsNext,
+      inShortlist: position <= cutoffN,
     };
   });
+  // Assign standard competition rank (1, 2, 2, 4) for tied final scores
+  for (let i = 1; i < rows.length; i++) {
+    const cur = rows[i];
+    const prev = rows[i - 1];
+    if (
+      cur.finalScore !== null &&
+      prev.finalScore !== null &&
+      Math.abs(cur.finalScore - prev.finalScore) < 0.01
+    ) {
+      cur.rank = prev.rank;
+    }
+  }
 
   const scoredRows = rows.filter((r) => r.finalScore !== null);
   let cutoffAudit: CutoffAuditReport | null = null;
@@ -229,6 +252,16 @@ export function buildLeaderboard(
     if (lastIn.hasScanOrParseWarning || firstOut.hasScanOrParseWarning) {
       reasons.push(
         `Có đội chứa trang scan/ít ký tự — cần kiểm tra thủ công trang gốc trước khi loại.`
+      );
+    }
+    if (lastIn.hasPageLimitFail || firstOut.hasPageLimitFail) {
+      reasons.push(
+        `Có đội ranh giới vượt giới hạn số trang theo thể lệ — BTC cần thống nhất quy tắc xử lý.`
+      );
+    }
+    if (lastIn.hasAdvisoryFlags || firstOut.hasAdvisoryFlags) {
+      reasons.push(
+        `Có đội ranh giới xuất hiện cụm từ nghi chỉ thị lạ — cần đối chiếu trực tiếp trang PDF gốc.`
       );
     }
 
@@ -275,7 +308,11 @@ export function buildLeaderboard(
 }
 
 function csvCell(val: unknown): string {
-  const s = String(val ?? "");
+  let s = String(val ?? "");
+  // Prevent CSV formula injection in Excel / Google Sheets
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
   if (s.includes(",") || s.includes('"') || s.includes("\n")) {
     return `"${s.replace(/"/g, '""')}"`;
   }

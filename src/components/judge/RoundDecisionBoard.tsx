@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
-  ArrowUpRight,
+  ArrowRight,
   CheckCircle2,
   Download,
   Scale,
@@ -19,39 +19,76 @@ import {
   type RubricSpec,
 } from "@/lib/schemas";
 import { buildLeaderboard, exportLeaderboardCsv } from "@/lib/decision-board";
-import { DEMO_SECOND_JUDGE_SESSION } from "@/lib/presets/hack-hustly-2026";
+import {
+  DEMO_SECOND_JUDGE_SESSION,
+  HACK_HUSTLY_SAMPLE_SUBMISSIONS,
+} from "@/lib/presets/hack-hustly-2026";
+
+const SAMPLE_CODES = new Set(HACK_HUSTLY_SAMPLE_SUBMISSIONS.map((s) => s.code));
 
 interface RoundDecisionBoardProps {
   submissions: JudgeSubmissionState[];
   rubric: RubricSpec;
   judgeAlias: string;
+  cutoffN: number;
+  onCutoffNChange: (n: number) => void;
   secondJudge: ExportedJudgeSession | null;
   onSetSecondJudge: (s: ExportedJudgeSession | null) => void;
   onOpenTeam: (code: string) => void;
   onFillDemoJudge1Scores: () => void;
+  onNotify?: (message: string) => void;
 }
 
 export function RoundDecisionBoard({
   submissions,
   rubric,
   judgeAlias,
+  cutoffN,
+  onCutoffNChange,
   secondJudge,
   onSetSecondJudge,
   onOpenTeam,
   onFillDemoJudge1Scores,
+  onNotify,
 }: RoundDecisionBoardProps) {
-  const [cutoffN, setCutoffN] = useState<number>(2);
+  const cutoffInputId = useId();
   const [importError, setImportError] = useState<string | null>(null);
+  const [sampleMenuOpen, setSampleMenuOpen] = useState(false);
+  const sampleMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!sampleMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (sampleMenuRef.current && !sampleMenuRef.current.contains(e.target as Node)) {
+        setSampleMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSampleMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [sampleMenuOpen]);
+
+  const safeCutoff = Math.max(1, Math.min(Math.max(1, submissions.length), cutoffN));
 
   const { rows, cutoffAudit } = useMemo(
-    () => buildLeaderboard(submissions, rubric, secondJudge, cutoffN),
-    [submissions, rubric, secondJudge, cutoffN]
+    () => buildLeaderboard(submissions, rubric, secondJudge, safeCutoff),
+    [submissions, rubric, secondJudge, safeCutoff]
   );
 
   const scoredCount = rows.filter((r) => r.finalScore !== null).length;
   const totalDisagreements = rows.reduce(
     (s, r) => s + r.disagreements.length,
     0
+  );
+  const hasSampleTeams = useMemo(
+    () => submissions.some((s) => SAMPLE_CODES.has(s.code)),
+    [submissions]
   );
 
   const handleImportSecondJudge = async (
@@ -66,17 +103,19 @@ export function RoundDecisionBoard({
       const parsed = ExportedJudgeSessionSchema.safeParse(raw);
       if (!parsed.success) {
         setImportError(
-          `File JSON BGK #2 không hợp lệ: ${parsed.error.issues[0]?.message}`
+          `Tệp JSON BGK #2 không hợp lệ: ${parsed.error.issues[0]?.message}`
         );
         return;
       }
       onSetSecondJudge(parsed.data);
+      onNotify?.(`Đã nạp phiên đối chiếu của ${parsed.data.judgeAlias}.`);
     } catch {
-      setImportError("Không thể đọc file JSON của BGK #2.");
+      setImportError("Không thể đọc tệp JSON của BGK #2.");
     }
   };
 
   const handleExportCsv = () => {
+    if (scoredCount === 0) return;
     const csv = exportLeaderboardCsv(
       rows,
       rubric,
@@ -87,9 +126,10 @@ export function RoundDecisionBoard({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `hustly-shortlist-top${cutoffN}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `hustly-shortlist-top${safeCutoff}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    onNotify?.(`Đã xuất danh sách Top ${safeCutoff} dạng CSV.`);
   };
 
   if (submissions.length === 0) {
@@ -103,38 +143,49 @@ export function RoundDecisionBoard({
 
   return (
     <div className="space-y-4">
-      {/* Control Strip */}
+      {/* Control Strip (single primary coral CTA: Xuất CSV Shortlist) */}
       <div className="h-card flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
           <h2 className="font-display text-base font-extrabold text-[var(--h-ink)]">
-            Bảng Quyết Định Vòng Loại (Round Decision Board)
+            Bảng Quyết Định Vòng Loại
           </h2>
-          <p className="mt-1 text-xs text-[var(--h-ink-muted)]">
-            100% toán học tất định (0 AI can thiệp điểm). Trả lời minh bạch:{" "}
-            <em className="text-[var(--h-ink-2)]">
-              “Vì sao đội #{cutoffN} được chọn còn đội #{cutoffN + 1} bị loại?”
-            </em>
+          <p className="mt-1 max-w-[62ch] text-xs text-[var(--h-ink-muted)]">
+            100% toán học tất định (0 AI can thiệp điểm).{" "}
+            {safeCutoff < submissions.length ? (
+              <em className="text-[var(--h-ink-2)]">
+                Đối chiếu ranh giới giữa đội #{safeCutoff} và đội #{safeCutoff + 1}.
+              </em>
+            ) : (
+              <em className="text-[var(--h-ink-2)]">
+                Đang chọn toàn bộ {submissions.length} đội trong danh sách.
+              </em>
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="h-pill px-3 py-1.5 text-xs">
-            <span className="text-[var(--h-ink-muted)]">Ngưỡng chọn Top</span>
+          <div className="h-pill min-h-[38px] px-3 py-1 text-xs">
+            <label
+              htmlFor={cutoffInputId}
+              className="text-[var(--h-ink-muted)]"
+            >
+              Ngưỡng Top
+            </label>
             <input
+              id={cutoffInputId}
               type="number"
               min={1}
               max={Math.max(1, submissions.length)}
-              value={cutoffN}
+              value={safeCutoff}
               onChange={(e) =>
-                setCutoffN(
+                onCutoffNChange(
                   Math.max(
                     1,
                     Math.min(submissions.length, Number(e.target.value) || 1)
                   )
                 )
               }
-              aria-label="Số đội được chọn vào vòng trong"
-              className="font-num ml-1 w-11 rounded-full border px-1.5 py-0.5 text-center text-xs font-bold text-[var(--h-ink)] focus:outline-none"
+              className="font-num ml-1.5 h-7 w-12 rounded-full border px-1.5 text-center text-xs font-bold text-[var(--h-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--h-focus-border)]"
               style={{
                 borderColor: "var(--h-border-strong)",
                 backgroundColor: "var(--h-surface)",
@@ -142,77 +193,126 @@ export function RoundDecisionBoard({
             />
           </div>
 
-          {scoredCount === 0 && (
-            <button
-              type="button"
-              onClick={onFillDemoJudge1Scores}
-              className="h-btn h-btn-coral-soft px-3.5 py-2 text-xs"
-              title="Chỉ dùng để xem thử nhanh bảng xếp hạng & ranh giới; bạn vẫn có thể tự sửa từng điểm"
-            >
-              Điền điểm mẫu BGK #1
-            </button>
-          )}
-
           {!secondJudge ? (
-            <>
-              <button
-                type="button"
-                onClick={() => onSetSecondJudge(DEMO_SECOND_JUDGE_SESSION)}
-                className="h-btn h-btn-white px-4 py-2 text-xs"
-              >
-                <Users className="h-3.5 w-3.5" />
-                <span>Nạp mẫu BGK #2 (Demo bất đồng)</span>
-              </button>
-              <label className="h-btn h-btn-ghost cursor-pointer px-3.5 py-2 text-xs">
-                <Upload className="h-3.5 w-3.5" />
-                <span>Nhập JSON BGK #2</span>
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={handleImportSecondJudge}
-                  className="hidden"
-                />
-              </label>
-            </>
+            <label className="h-btn h-btn-ghost cursor-pointer px-3.5 py-2 text-xs focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--h-focus-border)]">
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Nhập JSON BGK #2</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={handleImportSecondJudge}
+                className="sr-only"
+              />
+            </label>
           ) : (
-            <div className="h-pill h-pill-purple py-1.5 pl-3 pr-2 text-xs">
-              <Users className="h-3.5 w-3.5" />
-              <span>Đang so sánh: {secondJudge.judgeAlias}</span>
+            <div className="h-pill h-pill-purple min-h-[36px] py-1 pl-3 pr-1.5 text-xs">
+              <Users className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>So sánh: {secondJudge.judgeAlias}</span>
               <button
                 type="button"
                 onClick={() => onSetSecondJudge(null)}
-                className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full transition-opacity hover:opacity-75"
-                aria-label="Gỡ BGK #2"
+                className="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-full transition-opacity hover:opacity-75"
+                aria-label={`Gỡ phiên so sánh ${secondJudge.judgeAlias}`}
               >
-                <X className="h-3 w-3" />
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
+            </div>
+          )}
+
+          {hasSampleTeams && (scoredCount === 0 || !secondJudge) && (
+            <div ref={sampleMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={sampleMenuOpen}
+                onClick={() => setSampleMenuOpen((v) => !v)}
+                className="h-btn h-btn-ghost px-3.5 py-2 text-xs"
+              >
+                <span>Dữ liệu mẫu</span>
+              </button>
+              {sampleMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 z-20 mt-2 w-60 rounded-2xl border p-1.5 shadow-xl"
+                  style={{
+                    backgroundColor: "var(--h-surface)",
+                    borderColor: "var(--h-border-strong)",
+                  }}
+                >
+                  {scoredCount === 0 && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSampleMenuOpen(false);
+                        onFillDemoJudge1Scores();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[var(--h-ink)] transition-colors hover:bg-[var(--h-surface-2)]"
+                    >
+                      <span>Điền điểm mẫu BGK #1</span>
+                    </button>
+                  )}
+                  {!secondJudge && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSampleMenuOpen(false);
+                        onSetSecondJudge(DEMO_SECOND_JUDGE_SESSION);
+                        onNotify?.("Đã nạp dữ liệu mẫu BGK #2 để đối chiếu.");
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[var(--h-ink)] transition-colors hover:bg-[var(--h-surface-2)]"
+                    >
+                      <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Nạp mẫu BGK #2 (có bất đồng)</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
           <button
             type="button"
+            disabled={scoredCount === 0}
+            title={
+              scoredCount === 0
+                ? "Chấm đủ ít nhất 1 đội để xuất CSV"
+                : "Tải xuống bảng xếp hạng dạng CSV (UTF-8)"
+            }
             onClick={handleExportCsv}
             className="h-btn h-btn-coral px-4 py-2 text-xs"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Xuất CSV Shortlist</span>
           </button>
         </div>
       </div>
 
       {importError && (
-        <div className="h-alert h-alert-red px-4 py-2.5 text-xs">
-          {importError}
+        <div
+          role="alert"
+          className="h-alert h-alert-red flex items-center justify-between gap-2 px-4 py-2.5 text-xs"
+        >
+          <span>{importError}</span>
+          <button
+            type="button"
+            onClick={() => setImportError(null)}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full"
+            aria-label="Đóng thông báo lỗi"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
         </div>
       )}
 
-      {/* Unified KPI Strip (tabular tiles divided by hairlines) */}
+      {/* Unified KPI Strip */}
       <div className="h-card grid grid-cols-2 overflow-hidden sm:grid-cols-4">
         <div
           className="border-b border-r p-4 sm:border-b-0"
           style={{ borderColor: "var(--h-border)" }}
         >
-          <div className="text-[11px] font-medium text-[var(--h-ink-muted)]">
+          <div className="text-xs font-medium text-[var(--h-ink-muted)]">
             Đã chấm đủ
           </div>
           <div className="font-display font-num mt-1 text-2xl font-extrabold text-[var(--h-ink)]">
@@ -223,19 +323,16 @@ export function RoundDecisionBoard({
           className="border-b p-4 sm:border-b-0 sm:border-r"
           style={{ borderColor: "var(--h-border)" }}
         >
-          <div className="text-[11px] font-medium text-[var(--h-ink-muted)]">
+          <div className="text-xs font-medium text-[var(--h-ink-muted)]">
             Ngưỡng chọn
           </div>
           <div className="font-display font-num mt-1 text-2xl font-extrabold text-[var(--h-green-text)]">
-            Top {cutoffN}
+            Top {safeCutoff}
           </div>
         </div>
-        <div
-          className="border-r p-4"
-          style={{ borderColor: "var(--h-border)" }}
-        >
-          <div className="text-[11px] font-medium text-[var(--h-ink-muted)]">
-            Tiêu chí lệch ≥ 2đ (2 BGK)
+        <div className="border-r p-4" style={{ borderColor: "var(--h-border)" }}>
+          <div className="text-xs font-medium text-[var(--h-ink-muted)]">
+            Tiêu chí lệch ≥ 2đ
           </div>
           <div
             className="font-display font-num mt-1 text-2xl font-extrabold"
@@ -250,8 +347,8 @@ export function RoundDecisionBoard({
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] font-medium text-[var(--h-ink-muted)]">
-            Ranh giới #{cutoffN} vs #{cutoffN + 1}
+          <div className="text-xs font-medium text-[var(--h-ink-muted)]">
+            Ranh giới #{safeCutoff} vs #{safeCutoff + 1}
           </div>
           <div
             className="font-display font-num mt-1.5 text-base font-extrabold"
@@ -264,10 +361,14 @@ export function RoundDecisionBoard({
             }}
           >
             {cutoffAudit
-              ? cutoffAudit.needsReReview
-                ? `Cần hội ý (Δ ${cutoffAudit.margin}đ)`
-                : `Rõ ràng (Δ ${cutoffAudit.margin}đ)`
-              : "Chưa đủ đội chấm"}
+              ? cutoffAudit.isTie
+                ? "Đồng điểm · Chờ chốt"
+                : cutoffAudit.needsReReview
+                  ? `Cần hội ý (Δ ${cutoffAudit.margin}đ)`
+                  : `Rõ ràng (Δ ${cutoffAudit.margin}đ)`
+              : safeCutoff >= submissions.length
+                ? "Chọn tất cả"
+                : "Chưa đủ đội chấm"}
           </div>
         </div>
       </div>
@@ -285,21 +386,34 @@ export function RoundDecisionBoard({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--h-ink-muted)]">
-                <Scale className="h-3.5 w-3.5 text-[var(--h-coral-text)]" />
+                <Scale
+                  className="h-3.5 w-3.5 text-[var(--h-coral-text)]"
+                  aria-hidden="true"
+                />
                 <span>
-                  Biên bản Bảo vệ Ranh giới: #{cutoffAudit.cutoffN} (
-                  {cutoffAudit.lastIn.code}) vs #{cutoffAudit.cutoffN + 1} (
-                  {cutoffAudit.firstOut.code})
+                  Biên bản đối chiếu ranh giới Top {cutoffAudit.cutoffN}
                 </span>
               </div>
               <h3 className="font-display font-num mt-1.5 text-lg font-extrabold text-[var(--h-ink)]">
-                Vì sao {cutoffAudit.lastIn.code} (
-                {cutoffAudit.lastIn.finalScore}/100) đang xếp trên{" "}
-                {cutoffAudit.firstOut.code} ({cutoffAudit.firstOut.finalScore}
-                /100)?{" "}
-                <span className="text-sm font-bold text-[var(--h-coral-text)]">
-                  Cách biệt {cutoffAudit.margin} điểm
-                </span>
+                {cutoffAudit.isTie ? (
+                  <>
+                    {cutoffAudit.lastIn.code} và {cutoffAudit.firstOut.code} đang{" "}
+                    <span className="text-[var(--h-amber-text)]">
+                      đồng điểm ({cutoffAudit.lastIn.finalScore}/100)
+                    </span>{" "}
+                    — xếp tạm theo số trích dẫn xác nhận / mã đội
+                  </>
+                ) : (
+                  <>
+                    Vì sao {cutoffAudit.lastIn.code} (
+                    {cutoffAudit.lastIn.finalScore}/100) xếp trên{" "}
+                    {cutoffAudit.firstOut.code} ({cutoffAudit.firstOut.finalScore}
+                    /100)?{" "}
+                    <span className="text-sm font-bold text-[var(--h-coral-text)]">
+                      · Cách biệt {cutoffAudit.margin} điểm
+                    </span>
+                  </>
+                )}
               </h3>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -309,7 +423,7 @@ export function RoundDecisionBoard({
                 className="h-btn h-btn-ghost px-3.5 py-2 text-xs"
               >
                 <span>Mở {cutoffAudit.lastIn.code}</span>
-                <ArrowUpRight className="h-arrow h-3.5 w-3.5" />
+                <ArrowRight className="h-arrow h-3.5 w-3.5" aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -317,7 +431,7 @@ export function RoundDecisionBoard({
                 className="h-btn h-btn-ghost px-3.5 py-2 text-xs"
               >
                 <span>Mở {cutoffAudit.firstOut.code}</span>
-                <ArrowUpRight className="h-arrow h-3.5 w-3.5" />
+                <ArrowRight className="h-arrow h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -326,7 +440,10 @@ export function RoundDecisionBoard({
             <ul className="h-alert h-alert-amber mt-3.5 space-y-1.5 px-4 py-3 text-xs font-medium">
               {cutoffAudit.reasons.map((r, i) => (
                 <li key={i} className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <AlertTriangle
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
                   <span>{r}</span>
                 </li>
               ))}
@@ -334,32 +451,52 @@ export function RoundDecisionBoard({
           )}
 
           {/* Side-by-side criterion comparison */}
-          <div
-            className="mt-4 overflow-x-auto rounded-2xl border"
-            style={{
-              borderColor: "var(--h-border)",
-              backgroundColor: "var(--h-surface-2)",
-            }}
-          >
+          <div className="h-panel-flat mt-4 overflow-x-auto">
             <table className="w-full text-left text-xs">
+              <caption className="sr-only">
+                So sánh điểm từng tiêu chí giữa hai đội tại ranh giới
+              </caption>
               <thead
-                className="border-b text-[11px] text-[var(--h-ink-muted)]"
+                className="border-b text-xs text-[var(--h-ink-muted)]"
                 style={{ borderColor: "var(--h-border)" }}
               >
                 <tr>
-                  <th className="px-4 py-2.5 font-semibold">
+                  <th scope="col" className="px-4 py-2.5 font-semibold">
                     Tiêu chí (Trọng số)
                   </th>
-                  <th className="px-3 py-2.5 font-semibold text-[var(--h-green-text)]">
-                    #{cutoffAudit.cutoffN} {cutoffAudit.lastIn.code} (Đạt)
+                  <th
+                    scope="col"
+                    className="px-3 py-2.5 font-semibold"
+                    style={{
+                      color: cutoffAudit.isTie
+                        ? "var(--h-amber-text)"
+                        : "var(--h-green-text)",
+                    }}
+                  >
+                    {cutoffAudit.isTie
+                      ? `=${cutoffAudit.cutoffN} ${cutoffAudit.lastIn.code} (Hòa — chờ chốt)`
+                      : `#${cutoffAudit.cutoffN} ${cutoffAudit.lastIn.code} (Đạt)`}
+                    {secondJudge ? " · TB 2 BGK" : ""}
                   </th>
-                  <th className="px-3 py-2.5 font-semibold text-[var(--h-coral-text)]">
-                    #{cutoffAudit.cutoffN + 1} {cutoffAudit.firstOut.code} (Cận
-                    kề)
+                  <th
+                    scope="col"
+                    className="px-3 py-2.5 font-semibold"
+                    style={{
+                      color: cutoffAudit.isTie
+                        ? "var(--h-amber-text)"
+                        : "var(--h-coral-text)",
+                    }}
+                  >
+                    {cutoffAudit.isTie
+                      ? `=${cutoffAudit.cutoffN} ${cutoffAudit.firstOut.code} (Hòa — chờ chốt)`
+                      : `#${cutoffAudit.cutoffN + 1} ${cutoffAudit.firstOut.code} (Cận kề)`}
+                    {secondJudge ? " · TB 2 BGK" : ""}
                   </th>
-                  <th className="px-3 py-2.5 font-semibold">Chênh lệch</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">
+                    Chênh lệch
+                  </th>
                   {secondJudge && (
-                    <th className="px-4 py-2.5 font-semibold">
+                    <th scope="col" className="px-4 py-2.5 font-semibold">
                       Bất đồng 2 BGK
                     </th>
                   )}
@@ -373,6 +510,8 @@ export function RoundDecisionBoard({
                   const dOut = cutoffAudit.firstOut.disagreements.find(
                     (d) => d.criterionId === cd.criterionId
                   );
+                  const inHigher = cd.diff !== null && cd.diff > 0;
+                  const outHigher = cd.diff !== null && cd.diff < 0;
                   return (
                     <tr
                       key={cd.criterionId}
@@ -385,10 +524,24 @@ export function RoundDecisionBoard({
                           ({cd.weight}%)
                         </span>
                       </td>
-                      <td className="font-num px-3 py-2.5 font-bold text-[var(--h-green-text)]">
+                      <td
+                        className="font-num px-3 py-2.5 font-bold"
+                        style={{
+                          color: inHigher
+                            ? "var(--h-green-text)"
+                            : "var(--h-ink-2)",
+                        }}
+                      >
                         {cd.lastInAvg !== null ? `${cd.lastInAvg}/5` : "—"}
                       </td>
-                      <td className="font-num px-3 py-2.5 font-bold text-[var(--h-ink-2)]">
+                      <td
+                        className="font-num px-3 py-2.5 font-bold"
+                        style={{
+                          color: outHigher
+                            ? "var(--h-green-text)"
+                            : "var(--h-ink-2)",
+                        }}
+                      >
                         {cd.firstOutAvg !== null ? `${cd.firstOutAvg}/5` : "—"}
                       </td>
                       <td className="font-num px-3 py-2.5 font-bold">
@@ -410,16 +563,16 @@ export function RoundDecisionBoard({
                         )}
                       </td>
                       {secondJudge && (
-                        <td className="px-4 py-2.5 text-[11px]">
+                        <td className="px-4 py-2.5 text-xs">
                           <div className="flex flex-wrap gap-1.5">
                             {dIn && (
-                              <span className="h-pill h-pill-red font-num text-[10px]">
+                              <span className="h-tag h-tag-red font-num">
                                 {cutoffAudit.lastIn.code}: {dIn.score1} vs{" "}
                                 {dIn.score2}
                               </span>
                             )}
                             {dOut && (
-                              <span className="h-pill h-pill-red font-num text-[10px]">
+                              <span className="h-tag h-tag-red font-num">
                                 {cutoffAudit.firstOut.code}: {dOut.score1} vs{" "}
                                 {dOut.score2}
                               </span>
@@ -445,60 +598,91 @@ export function RoundDecisionBoard({
       <div className="h-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
+            <caption className="sr-only">
+              Bảng xếp hạng đầy đủ các đội và bất đồng giữa Ban Giám Khảo
+            </caption>
             <thead
-              className="border-b text-[11px] text-[var(--h-ink-muted)]"
+              className="border-b text-xs text-[var(--h-ink-muted)]"
               style={{
                 borderColor: "var(--h-border)",
                 backgroundColor: "var(--h-surface-2)",
               }}
             >
               <tr>
-                <th className="px-5 py-3 font-semibold">Hạng</th>
-                <th className="px-3 py-3 font-semibold">Mã đội</th>
-                <th className="px-3 py-3 font-semibold">{judgeAlias}</th>
+                <th scope="col" className="px-5 py-3 font-semibold">
+                  Hạng
+                </th>
+                <th scope="col" className="px-3 py-3 font-semibold">
+                  Mã đội
+                </th>
+                <th scope="col" className="px-3 py-3 font-semibold">
+                  {judgeAlias}
+                </th>
                 {secondJudge && (
-                  <th className="px-3 py-3 font-semibold">BGK #2</th>
+                  <th scope="col" className="px-3 py-3 font-semibold">
+                    {secondJudge.judgeAlias}
+                  </th>
                 )}
-                <th className="px-3 py-3 font-semibold">Điểm TB</th>
-                <th className="px-3 py-3 font-semibold">
+                <th scope="col" className="px-3 py-3 font-semibold">
+                  Điểm TB
+                </th>
+                <th scope="col" className="px-3 py-3 font-semibold">
                   Bất đồng / Cảnh báo công bằng
                 </th>
-                <th className="px-3 py-3 font-semibold">Trích dẫn xác nhận</th>
-                <th className="px-5 py-3 font-semibold">Thao tác</th>
+                <th scope="col" className="px-3 py-3 font-semibold">
+                  Trích dẫn xác nhận
+                </th>
+                <th scope="col" className="px-5 py-3 font-semibold">
+                  Thao tác
+                </th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r, idx) => {
+                const position = idx + 1;
                 const showCutoffDivider =
-                  r.rank === cutoffN && rows[idx + 1]?.rank !== null;
+                  position === safeCutoff && rows[idx + 1]?.finalScore !== null;
+                const isTieAtCutoff = Boolean(
+                  cutoffAudit?.isTie &&
+                    (r.code === cutoffAudit.lastIn.code ||
+                      r.code === cutoffAudit.firstOut.code)
+                );
                 return (
                   <React.Fragment key={r.code}>
                     <tr
                       className="border-b transition-colors last:border-b-0"
                       style={{
                         borderColor: "var(--h-border-soft)",
-                        backgroundColor: r.inShortlist
-                          ? "var(--h-row-good)"
-                          : "transparent",
+                        backgroundColor: isTieAtCutoff
+                          ? "var(--h-amber-soft)"
+                          : r.inShortlist
+                            ? "var(--h-row-good)"
+                            : "transparent",
                       }}
                     >
                       <td className="font-display font-num px-5 py-3 font-extrabold">
                         {r.rank !== null ? (
                           <span
-                            className="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs"
+                            className="inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-xs"
                             style={
-                              r.inShortlist
+                              isTieAtCutoff
                                 ? {
-                                    backgroundColor: "var(--h-green-solid)",
-                                    color: "#ffffff",
+                                    backgroundColor: "var(--h-amber-soft)",
+                                    color: "var(--h-amber-text)",
+                                    border: "1px solid var(--h-amber-border)",
                                   }
-                                : {
-                                    backgroundColor: "var(--h-surface-3)",
-                                    color: "var(--h-ink-2)",
-                                  }
+                                : r.inShortlist
+                                  ? {
+                                      backgroundColor: "var(--h-green-solid)",
+                                      color: "var(--h-on-solid)",
+                                    }
+                                  : {
+                                      backgroundColor: "var(--h-surface-3)",
+                                      color: "var(--h-ink-2)",
+                                    }
                             }
                           >
-                            {r.rank}
+                            {r.isTied ? `=${r.rank}` : r.rank}
                           </span>
                         ) : (
                           <span className="text-[var(--h-ink-subtle)]">—</span>
@@ -518,40 +702,43 @@ export function RoundDecisionBoard({
                         </td>
                       )}
                       <td className="font-display font-num px-3 py-3 text-sm font-extrabold text-[var(--h-ink)]">
-                        {r.finalScore !== null ? `${r.finalScore}` : "—"}
+                        {r.finalScore !== null ? `${r.finalScore}/100` : "—"}
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex flex-wrap gap-1.5">
                           {r.disagreements.map((d) => (
                             <span
                               key={d.criterionId}
-                              className="h-pill h-pill-red font-num text-[10px]"
+                              className="h-tag h-tag-red font-num"
                             >
                               Lệch {d.criterionName}: {d.score1} vs {d.score2}
                             </span>
                           ))}
                           {r.hasScanOrParseWarning && (
                             <span
-                              className="h-pill h-pill-amber text-[10px]"
-                              title="Không tự động xếp loại yếu chỉ vì trang scan/lỗi parse"
+                              className="h-tag h-tag-amber"
+                              title="Không tự động xếp loại yếu chỉ vì trang scan/ít ký tự"
                             >
-                              <AlertTriangle className="h-3 w-3" /> PDF Scan (xem
-                              tay)
+                              <AlertTriangle
+                                className="h-3 w-3"
+                                aria-hidden="true"
+                              />{" "}
+                              Trang scan (xem tay)
                             </span>
                           )}
                           {r.hasPageLimitFail && (
-                            <span className="h-pill h-pill-red text-[10px]">
-                              Vượt trang
-                            </span>
+                            <span className="h-tag h-tag-red">Vượt trang</span>
                           )}
                           {r.isStaleRubric && (
-                            <span className="h-pill h-pill-red text-[10px]">
-                              Rubric cũ
-                            </span>
+                            <span className="h-tag h-tag-red">Rubric cũ</span>
                           )}
                           {r.hasAdvisoryFlags && (
-                            <span className="h-pill h-pill-amber text-[10px]">
-                              <ShieldAlert className="h-3 w-3" /> Advisory
+                            <span className="h-tag h-tag-amber">
+                              <ShieldAlert
+                                className="h-3 w-3"
+                                aria-hidden="true"
+                              />{" "}
+                              Cảnh báo tham khảo
                             </span>
                           )}
                           {r.disagreements.length === 0 &&
@@ -559,8 +746,12 @@ export function RoundDecisionBoard({
                             !r.hasPageLimitFail &&
                             !r.isStaleRubric &&
                             !r.hasAdvisoryFlags && (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--h-green-text)]">
-                                <CheckCircle2 className="h-3.5 w-3.5" /> Sạch
+                              <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--h-green-text)]">
+                                <CheckCircle2
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />{" "}
+                                Không bất đồng
                               </span>
                             )}
                         </div>
@@ -569,16 +760,19 @@ export function RoundDecisionBoard({
                         <strong className="text-[var(--h-ink)]">
                           {r.confirmedQuotesCount}
                         </strong>{" "}
-                        quote
+                        trích dẫn
                       </td>
                       <td className="px-5 py-3">
                         <button
                           type="button"
                           onClick={() => onOpenTeam(r.code)}
-                          className="h-btn h-btn-ghost px-3 py-1 text-[11px]"
+                          className="h-btn h-btn-ghost px-3 py-1.5 text-xs"
                         >
                           <span>Mở chi tiết</span>
-                          <ArrowUpRight className="h-arrow h-3 w-3" />
+                          <ArrowRight
+                            className="h-arrow h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
                         </button>
                       </td>
                     </tr>
@@ -586,7 +780,7 @@ export function RoundDecisionBoard({
                       <tr>
                         <td
                           colSpan={secondJudge ? 8 : 7}
-                          className="px-4 py-1.5 text-center text-[10.5px] font-bold uppercase tracking-widest"
+                          className="px-4 py-1.5 text-center text-[11px] font-bold uppercase tracking-wider"
                           style={{
                             backgroundColor: "var(--h-cutoff-bg)",
                             color: "var(--h-cutoff-ink)",
@@ -594,8 +788,9 @@ export function RoundDecisionBoard({
                             borderBottom: "1px solid var(--h-coral-border)",
                           }}
                         >
-                          Vạch cắt Top {cutoffN} (Đạt ngưỡng tuyển) · Dưới ngưỡng
-                          tuyển
+                          {cutoffAudit?.isTie
+                            ? `Vạch cắt tạm Top ${safeCutoff} (đang đồng điểm — chờ BGK chốt)`
+                            : `Vạch cắt Top ${safeCutoff} · Dưới ngưỡng tuyển`}
                         </td>
                       </tr>
                     )}
