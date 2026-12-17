@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { checkAtomicQuota, createMemoryQuotaBackend, type QuotaBackend } from "@/lib/quota";
+import {
+  checkAtomicQuota,
+  createMemoryQuotaBackend,
+  resolveRedisRestConfig,
+  type QuotaBackend,
+} from "@/lib/quota";
 
 describe("quota fail-closed & atomic counting (Invariant #2)", () => {
   it("fails closed (503) when Redis backend throws an error", async () => {
@@ -35,5 +40,32 @@ describe("quota fail-closed & atomic counting (Invariant #2)", () => {
     expect(r5.allowed).toBe(false);
     expect(r5.status).toBe(429);
     expect(r5.reason).toBe("DAILY_BUDGET_EXCEEDED");
+  });
+
+  it("resolves UPSTASH_REDIS_REST_* first, then Vercel KV_REST_API_*, without mixing pairs", () => {
+    expect(
+      resolveRedisRestConfig({
+        UPSTASH_REDIS_REST_URL: "https://direct.upstash.io",
+        UPSTASH_REDIS_REST_TOKEN: "tok-direct",
+        KV_REST_API_URL: "https://kv.upstash.io",
+        KV_REST_API_TOKEN: "tok-kv",
+      })
+    ).toEqual({ url: "https://direct.upstash.io", token: "tok-direct" });
+
+    expect(
+      resolveRedisRestConfig({
+        UPSTASH_REDIS_REST_URL: "",
+        UPSTASH_REDIS_REST_TOKEN: "",
+        KV_REST_API_URL: " https://kv.upstash.io ",
+        KV_REST_API_TOKEN: " tok-kv ",
+      })
+    ).toEqual({ url: "https://kv.upstash.io", token: "tok-kv" });
+
+    expect(
+      resolveRedisRestConfig({
+        UPSTASH_REDIS_REST_URL: "https://direct.upstash.io",
+        KV_REST_API_TOKEN: "tok-kv",
+      })
+    ).toBeNull();
   });
 });

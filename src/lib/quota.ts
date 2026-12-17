@@ -70,8 +70,8 @@ export function createUpstashQuotaBackend(url: string, token: string): QuotaBack
         ATOMIC_QUOTA_LUA,
         [ipKey, dayKey],
         [ipLimit, dayLimit, ipTtlSec, dayTtlSec]
-      )) as [number, number, number];
-      return res;
+      )) as [number | string, number | string, number | string];
+      return [Number(res[0]), Number(res[1]), Number(res[2])];
     },
   };
 }
@@ -116,16 +116,41 @@ export function createMemoryQuotaBackend(): QuotaBackend {
   };
 }
 
+/**
+ * Resolves Upstash Redis REST credentials from a consistent pair of env vars.
+ * Prefers UPSTASH_REDIS_REST_* and falls back to KV_REST_API_* injected by
+ * Vercel Marketplace's `upstash/upstash-kv` ("Upstash for Redis") integration.
+ */
+export function resolveRedisRestConfig(
+  env: Record<string, string | undefined> = process.env
+): { url: string; token: string } | null {
+  const upstashUrl = env.UPSTASH_REDIS_REST_URL?.trim();
+  const upstashToken = env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (upstashUrl && upstashToken) {
+    return { url: upstashUrl, token: upstashToken };
+  }
+
+  const kvUrl = env.KV_REST_API_URL?.trim();
+  const kvToken = env.KV_REST_API_TOKEN?.trim();
+  if (kvUrl && kvToken) {
+    return { url: kvUrl, token: kvToken };
+  }
+
+  return null;
+}
+
 let cachedDefaultBackend: QuotaBackend | null | undefined;
 
 function getDefaultBackend(): QuotaBackend | null {
   if (cachedDefaultBackend !== undefined) return cachedDefaultBackend;
 
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  const redisConfig = resolveRedisRestConfig();
 
-  if (redisUrl && redisToken) {
-    cachedDefaultBackend = createUpstashQuotaBackend(redisUrl, redisToken);
+  if (redisConfig) {
+    cachedDefaultBackend = createUpstashQuotaBackend(
+      redisConfig.url,
+      redisConfig.token
+    );
     return cachedDefaultBackend;
   }
 

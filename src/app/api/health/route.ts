@@ -4,6 +4,7 @@ import {
   isGroqConfigured,
   resolveProviderChain,
 } from "@/lib/llm/provider";
+import { resolveRedisRestConfig } from "@/lib/quota";
 
 export async function GET() {
   const chain = resolveProviderChain();
@@ -11,10 +12,7 @@ export async function GET() {
   const fallback = chain[1] ?? null;
   const groqConfigured = isGroqConfigured();
   const geminiConfigured = isGeminiConfigured();
-  const redisConfigured = Boolean(
-    process.env.UPSTASH_REDIS_REST_URL?.trim() &&
-      process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
-  );
+  const redisConfigured = Boolean(resolveRedisRestConfig());
   const quotaReady =
     redisConfigured ||
     process.env.NODE_ENV !== "production" ||
