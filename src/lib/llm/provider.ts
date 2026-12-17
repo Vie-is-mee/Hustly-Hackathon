@@ -1,7 +1,15 @@
-import { GoogleGenAI } from "@google/genai";
 import type { TokenUsageMetrics } from "@/lib/schemas";
 
 export type ActiveLlmProvider = "groq" | "gemini";
+
+export interface ProviderTarget {
+  provider: ActiveLlmProvider;
+  model: string;
+}
+
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
+const ATTEMPT_TIMEOUT_MS = 18_000;
 
 function cleanEnv(val?: string): string {
   const t = (val ?? "").trim();
@@ -17,28 +25,43 @@ export function isGeminiConfigured(): boolean {
   return Boolean(cleanEnv(process.env.GEMINI_API_KEY));
 }
 
-export function resolveActiveProvider(): {
-  provider: ActiveLlmProvider;
-  model: string;
-} | null {
+/**
+ * Returns ordered failover chain [primary, secondary?, ...].
+ * Default ("auto"): Gemini 3.5 Flash-Lite PRIMARY (~500 RPD, ~250K TPM, ~1.4s, 100% verbatim)
+ *                   -> Groq qwen/qwen3.8-27B SECONDARY (~100 RPD, ~8K TPM, ~1.3s, 100% verbatim).
+ * Set LLM_PROVIDER=groq to put Groq first with Gemini as automatic failover.
+ * Set LLM_PROVIDER=gemini to put Gemini first with Groq as automatic failover.
+ */
+export function resolveProviderChain(): ProviderTarget[] {
   const pref = (process.env.LLM_PROVIDER ?? "auto").trim().toLowerCase();
   const groqOk = isGroqConfigured();
   const geminiOk = isGeminiConfigured();
 
-  const groqModel = cleanEnv(process.env.GROQ_MODEL) || "qwen/qwen3.8-27b";
-  const geminiModel = cleanEnv(process.env.GEMINI_MODEL) || "gemini-2.5-flash";
+  const geminiTarget: ProviderTarget = {
+    provider: "gemini",
+    model: cleanEnv(process.env.GEMINI_MODEL) || DEFAULT_GEMINI_MODEL,
+  };
+  const groqTarget: ProviderTarget = {
+    provider: "groq",
+    model: cleanEnv(process.env.GROQ_MODEL) || DEFAULT_GROQ_MODEL,
+  };
 
   if (pref === "groq") {
-    return groqOk ? { provider: "groq", model: groqModel } : null;
+    return [...(groqOk ? [groqTarget] : []), ...(geminiOk ? [geminiTarget] : [])];
   }
-  if (pref === "gemini") {
-    return geminiOk ? { provider: "gemini", model: geminiModel } : null;
+  if (pref === "groq_only") {
+    return groqOk ? [groqTarget] : [];
+  }
+  if (pref === "gemini_only") {
+    return geminiOk ? [geminiTarget] : [];
   }
 
-  // auto: prefer Groq first (fast inference + high rate limit), then Gemini
-  if (groqOk) return { provider: "groq", model: groqModel };
-  if (geminiOk) return { provider: "gemini", model: geminiModel };
-  return null;
+  // "auto" or "gemini": Gemini primary (31x higher TPM & 5x higher RPD), Groq secondary failover
+  return [...(geminiOk ? [geminiTarget] : []), ...(groqOk ? [groqTarget] : [])];
+}
+
+export function resolveActiveProvider(): ProviderTarget | null {
+  return resolveProviderChain()[0] ?? null;
 }
 
 export function estimateCostUsd(
@@ -49,21 +72,21 @@ export function estimateCostUsd(
   const inRate =
     provider === "groq"
       ? Number(process.env.GROQ_INPUT_USD_PER_1M ?? 0.2)
-      : 0.15;
+      : Number(process.env.GEMINI_INPUT_USD_PER_1M ?? 0.1);
   const outRate =
     provider === "groq"
       ? Number(process.env.GROQ_OUTPUT_USD_PER_1M ?? 0.6)
-      : 0.6;
+      : Number(process.env.GEMINI_OUTPUT_USD_PER_1M ?? 0.4);
   const cost =
     (inputTokens / 1_000_000) * inRate + (outputTokens / 1_000_000) * outRate;
   return Number(cost.toFixed(6));
 }
 
 /**
- * Extracts clean JSON object even if a reasoning model (e.g., Qwen 3.x) wraps output in <think>...</think>
+ * Extracts clean JSON even if a reasoning model wraps output in <think>...</think>
  * or markdown ```json fences.
  */
-function parseModelJson<T>(rawText: string): T {
+export function parseModelJson<T>(rawText: string): T {
   let cleaned = rawText
     .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .trim()
@@ -71,7 +94,6 @@ function parseModelJson<T>(rawText: string): T {
     .replace(/\s*```$/i, "")
     .trim();
 
-  // If stray preamble remains around a JSON object, isolate outermost {...}
   if (!cleaned.startsWith("{") && !cleaned.startsWith("[")) {
     const firstBrace = cleaned.indexOf("{");
     const lastBrace = cleaned.lastIndexOf("}");
@@ -86,6 +108,20 @@ function parseModelJson<T>(rawText: string): T {
 export interface LlmJsonResponse<T> {
   data: T;
   usage: TokenUsageMetrics;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = ATTEMPT_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function callGroqJson<T>(params: {
@@ -108,7 +144,6 @@ async function callGroqJson<T>(params: {
     ],
   };
 
-  // Qwen3 / Qwen3.8 on Groq support reasoning_effort ("none" for crisp low-latency JSON extraction)
   if (
     params.model.toLowerCase().includes("qwen3") &&
     (reasoningEffort === "none" || reasoningEffort === "default")
@@ -116,61 +151,34 @@ async function callGroqJson<T>(params: {
     body.reasoning_effort = reasoningEffort;
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45_000);
-
   let res: Response;
   try {
-    res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+    res = await fetchWithTimeout(
+      "https://api.groq.com/openai/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          // Required so Cloudflare never blocks default runtime user-agents (error 1010)
+          "User-Agent": "hustly-rubric-loop/2.1",
+        },
+        body: JSON.stringify(body),
+      }
+    );
   } catch (err) {
-    clearTimeout(timer);
     if (err instanceof Error && err.name === "AbortError") {
       throw new Error("GROQ_TIMEOUT");
     }
     throw new Error("GROQ_NETWORK_ERROR");
   }
-  clearTimeout(timer);
 
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
-    // If reasoning_effort parameter is rejected by a specific model version, retry without it once
-    if (
-      res.status === 400 &&
-      "reasoning_effort" in body &&
-      errText.toLowerCase().includes("reasoning_effort")
-    ) {
-      delete body.reasoning_effort;
-      const retryRes = await fetch(
-        "https://api.groq.com/openai/v1/chat/completions",
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(body),
-        }
-      );
-      if (!retryRes.ok) {
-        const retryErr = await retryRes.text().catch(() => "");
-        throw new Error(`GROQ_HTTP_${retryRes.status}: ${retryErr.slice(0, 180)}`);
-      }
-      res = retryRes;
-    } else if (res.status === 401) {
-      throw new Error("GROQ_INVALID_API_KEY");
-    } else if (res.status === 429) {
-      throw new Error("GROQ_RATE_LIMIT");
-    } else {
-      throw new Error(`GROQ_HTTP_${res.status}: ${errText.slice(0, 180)}`);
-    }
+    if (res.status === 401) throw new Error("GROQ_INVALID_API_KEY");
+    if (res.status === 429) throw new Error("GROQ_RATE_LIMIT");
+    if (res.status === 413) throw new Error("GROQ_PAYLOAD_TOO_LARGE");
+    throw new Error(`GROQ_HTTP_${res.status}:${errText.slice(0, 120)}`);
   }
 
   const payload = (await res.json()) as {
@@ -213,21 +221,49 @@ async function callGeminiJson<T>(params: {
   temperature: number;
 }): Promise<LlmJsonResponse<T>> {
   const apiKey = cleanEnv(process.env.GEMINI_API_KEY);
-  const ai = new GoogleGenAI({ apiKey });
   const t0 = Date.now();
 
-  const response = await ai.models.generateContent({
-    model: params.model,
-    contents: params.userPrompt,
-    config: {
-      systemInstruction: params.systemInstruction,
-      responseMimeType: "application/json",
-      temperature: params.temperature,
-    },
-  });
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    params.model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: params.systemInstruction }] },
+        contents: [{ parts: [{ text: params.userPrompt }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          temperature: params.temperature,
+        },
+      }),
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error("GEMINI_TIMEOUT");
+    }
+    throw new Error("GEMINI_NETWORK_ERROR");
+  }
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    if (res.status === 401 || res.status === 403) throw new Error("GEMINI_INVALID_API_KEY");
+    if (res.status === 429) throw new Error("GEMINI_RATE_LIMIT");
+    if (res.status === 503) throw new Error("GEMINI_HIGH_DEMAND_503");
+    if (res.status === 404) throw new Error(`GEMINI_MODEL_NOT_FOUND:${params.model}`);
+    throw new Error(`GEMINI_HTTP_${res.status}:${errText.slice(0, 120)}`);
+  }
+
+  const payload = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  };
 
   const latencyMs = Date.now() - t0;
-  const rawText = response.text ?? "";
+  const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
   if (!rawText.trim()) throw new Error("GEMINI_EMPTY_RESPONSE");
 
   let parsed: T;
@@ -237,8 +273,8 @@ async function callGeminiJson<T>(params: {
     throw new Error("GEMINI_INVALID_JSON");
   }
 
-  const inputTokens = response.usageMetadata?.promptTokenCount ?? 0;
-  const outputTokens = response.usageMetadata?.candidatesTokenCount ?? 0;
+  const inputTokens = payload.usageMetadata?.promptTokenCount ?? 0;
+  const outputTokens = payload.usageMetadata?.candidatesTokenCount ?? 0;
 
   return {
     data: parsed,
@@ -253,30 +289,60 @@ async function callGeminiJson<T>(params: {
   };
 }
 
+/**
+ * Executes structured JSON generation with automatic primary -> secondary failover.
+ * - Tight 18s timeout per attempt so 2 attempts still finish well inside Vercel's 60s cap.
+ * - Optional custom invoker for unit testing failover determinism.
+ */
 export async function generateStructuredJson<T>(params: {
   systemInstruction: string;
   userPrompt: string;
   temperature?: number;
+  chain?: ProviderTarget[];
+  invoke?: (target: ProviderTarget) => Promise<LlmJsonResponse<T>>;
 }): Promise<LlmJsonResponse<T>> {
-  const active = resolveActiveProvider();
-  if (!active) {
+  const chain = params.chain ?? resolveProviderChain();
+  if (chain.length === 0) {
     throw new Error("LLM_API_KEY_NOT_CONFIGURED");
   }
-  const temperature = params.temperature ?? 0.1;
 
-  if (active.provider === "groq") {
-    return callGroqJson<T>({
-      model: active.model,
-      systemInstruction: params.systemInstruction,
-      userPrompt: params.userPrompt,
-      temperature,
-    });
+  const temperature = params.temperature ?? 0.1;
+  const errors: string[] = [];
+
+  for (let i = 0; i < chain.length; i++) {
+    const target = chain[i];
+    try {
+      const result = params.invoke
+        ? await params.invoke(target)
+        : target.provider === "groq"
+          ? await callGroqJson<T>({
+              model: target.model,
+              systemInstruction: params.systemInstruction,
+              userPrompt: params.userPrompt,
+              temperature,
+            })
+          : await callGeminiJson<T>({
+              model: target.model,
+              systemInstruction: params.systemInstruction,
+              userPrompt: params.userPrompt,
+              temperature,
+            });
+
+      if (i > 0) {
+        return {
+          ...result,
+          usage: {
+            ...result.usage,
+            failoverFrom: errors.join(" | "),
+          },
+        };
+      }
+      return result;
+    } catch (err) {
+      const code = err instanceof Error ? err.message.split(":")[0] : "LLM_ERROR";
+      errors.push(`${target.provider}/${target.model}:${code}`);
+    }
   }
 
-  return callGeminiJson<T>({
-    model: active.model,
-    systemInstruction: params.systemInstruction,
-    userPrompt: params.userPrompt,
-    temperature,
-  });
+  throw new Error(errors.join(" -> "));
 }

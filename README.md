@@ -31,8 +31,9 @@ npm run dev
 
 ## Deploy lên Vercel (hoặc Render)
 1. Kết nối repo lên **Vercel** (Next.js 15 nhận diện tự động).
-2. Thêm biến môi trường:
-   - `GROQ_API_KEY`: API key lấy tại https://console.groq.com/keys (mặc định `GROQ_MODEL=qwen/qwen3.8-27b`, `GROQ_REASONING_EFFORT=none`). *(Hỗ trợ tùy chọn `GEMINI_API_KEY` làm fallback.)*
+2. Thêm biến môi trường (tự động **failover** từ chính sang phụ nếu gặp `429`/`503`/timeout):
+   - **Chính (`auto`):** `GEMINI_API_KEY` + `GEMINI_MODEL=gemini-3.5-flash-lite` *(~500 RPD, ~250K TPM, ~1,4s; lưu ý `gemini-2.5-*` đã ngừng cấp cho user mới)*.
+   - **Phụ (Failover):** `GROQ_API_KEY` + `GROQ_MODEL=qwen/qwen3.8-27b` *(100 RPD, 8K TPM, ~1,3s)*. *(Đổi `LLM_PROVIDER=groq` nếu muốn Groq làm chính, Gemini làm phụ.)*
    - **Khuyến nghị trên Vercel:** Thêm **Upstash Redis (Free)** trong tab *Storage* của Vercel (tự nạp `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN`) để khóa hạn mức nguyên tử dùng chung (`15 req/phút/IP`, `500 lượt/ngày`).
    - *(Nếu deploy trên 1 container Render duy nhất chưa dùng Redis, đặt `QUOTA_MODE=single_instance`.)*
 

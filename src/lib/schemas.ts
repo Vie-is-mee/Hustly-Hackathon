@@ -156,6 +156,7 @@ export const TokenUsageMetricsSchema = z.object({
   outputTokens: z.number().int().min(0),
   estimatedCostUsd: z.number().min(0),
   latencyMs: z.number().min(0),
+  failoverFrom: z.string().optional(),
 });
 export type TokenUsageMetrics = z.infer<typeof TokenUsageMetricsSchema>;
 

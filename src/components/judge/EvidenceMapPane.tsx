@@ -86,7 +86,8 @@ export function EvidenceMapPane({
             </span>
           ) : (
             <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800">
-              Live · {evidenceMap.usage.modelName} ·{" "}
+              Live · {evidenceMap.usage.modelName}
+              {evidenceMap.usage.failoverFrom ? " (failover)" : ""} ·{" "}
               {evidenceMap.usage.inputTokens + evidenceMap.usage.outputTokens} tok ·{" "}
               {evidenceMap.usage.latencyMs}ms · $
               {evidenceMap.usage.estimatedCostUsd.toFixed(5)}

@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import {
   isGeminiConfigured,
   isGroqConfigured,
-  resolveActiveProvider,
+  resolveProviderChain,
 } from "@/lib/llm/provider";
 
 export async function GET() {
-  const active = resolveActiveProvider();
+  const chain = resolveProviderChain();
+  const primary = chain[0] ?? null;
+  const fallback = chain[1] ?? null;
   const groqConfigured = isGroqConfigured();
   const geminiConfigured = isGeminiConfigured();
   const redisConfigured = Boolean(
@@ -20,12 +22,14 @@ export async function GET() {
 
   return NextResponse.json({
     ok: true,
-    provider: active?.provider ?? null,
-    model: active?.model ?? "qwen/qwen3.8-27b",
+    provider: primary?.provider ?? null,
+    model: primary?.model ?? "gemini-3.5-flash-lite",
+    fallbackProvider: fallback?.provider ?? null,
+    fallbackModel: fallback?.model ?? null,
     groqConfigured,
     geminiConfigured,
     redisConfigured,
     quotaReady,
-    liveReady: Boolean(active) && quotaReady,
+    liveReady: Boolean(primary) && quotaReady,
   });
 }
