@@ -318,12 +318,18 @@ export function PdfPageViewer({
   const missingBinary = !pdfBytes || pdfBytes.byteLength === 0;
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+    <div className="h-card flex h-full flex-col overflow-hidden">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"
+        style={{
+          borderColor: "var(--h-border)",
+          backgroundColor: "var(--h-surface-2)",
+        }}
+      >
         <div className="flex min-w-0 items-center gap-2">
-          <FileText className="h-4 w-4 shrink-0 text-[#0D2438]" />
-          <span className="truncate text-xs font-semibold text-slate-800">
+          <FileText className="h-4 w-4 shrink-0 text-[var(--h-coral-text)]" />
+          <span className="truncate text-xs font-semibold text-[var(--h-ink)]">
             {fileName}
           </span>
         </div>
@@ -333,41 +339,48 @@ export function PdfPageViewer({
             type="button"
             disabled={currentPage <= 1}
             onClick={() => onPageChange(currentPage - 1)}
-            className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+            className="h-btn-icon h-7 w-7"
             aria-label="Trang trước"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
-          <span className="min-w-[78px] text-center text-xs font-semibold text-slate-700">
+          <span className="font-num min-w-[82px] text-center text-xs font-semibold text-[var(--h-ink-2)]">
             Trang {currentPage} / {totalPages}
           </span>
           <button
             type="button"
             disabled={currentPage >= totalPages}
             onClick={() => onPageChange(currentPage + 1)}
-            className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+            className="h-btn-icon h-7 w-7"
             aria-label="Trang sau"
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
 
-          <div className="mx-1 h-4 w-px bg-slate-200" />
+          <div
+            className="mx-1 h-4 w-px"
+            style={{ backgroundColor: "var(--h-border-strong)" }}
+          />
 
           <button
             type="button"
-            onClick={() => setScale((s) => Math.max(0.75, Number((s - 0.15).toFixed(2))))}
-            className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100"
+            onClick={() =>
+              setScale((s) => Math.max(0.75, Number((s - 0.15).toFixed(2))))
+            }
+            className="h-btn-icon h-7 w-7"
             aria-label="Thu nhỏ"
           >
             <ZoomOut className="h-3.5 w-3.5" />
           </button>
-          <span className="w-10 text-center text-[11px] font-medium text-slate-600">
+          <span className="font-num w-10 text-center text-[11px] font-semibold text-[var(--h-ink-muted)]">
             {Math.round(scale * 100)}%
           </span>
           <button
             type="button"
-            onClick={() => setScale((s) => Math.min(1.6, Number((s + 0.15).toFixed(2))))}
-            className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100"
+            onClick={() =>
+              setScale((s) => Math.min(1.6, Number((s + 0.15).toFixed(2))))
+            }
+            className="h-btn-icon h-7 w-7"
             aria-label="Phóng to"
           >
             <ZoomIn className="h-3.5 w-3.5" />
@@ -378,22 +391,27 @@ export function PdfPageViewer({
       {/* Active Quote Verification Banner */}
       {activeQuoteBanner && (
         <div
-          className={`border-b px-3.5 py-2.5 text-xs transition-colors duration-500 ${
-            flash
-              ? "border-[#F25C3B] bg-orange-50"
-              : "border-amber-200 bg-amber-50/70"
-          }`}
+          className="border-b px-4 py-3 text-xs transition-colors duration-500"
+          style={{
+            borderColor: flash
+              ? "var(--h-coral-border)"
+              : "var(--h-amber-border)",
+            backgroundColor: flash
+              ? "var(--h-coral-soft)"
+              : "var(--h-amber-soft)",
+          }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-bold text-[#0D2438]">
-              <Crosshair className="h-3.5 w-3.5 text-[#F25C3B]" />
-              {activeQuoteBanner.criterionName} · Trang {activeQuoteBanner.pageNumber}
+            <span className="font-num inline-flex items-center gap-1.5 font-bold text-[var(--h-ink)]">
+              <Crosshair className="h-3.5 w-3.5 text-[var(--h-coral-text)]" />
+              {activeQuoteBanner.criterionName} · Trang{" "}
+              {activeQuoteBanner.pageNumber}
             </span>
             <span
-              className={`rounded px-1.5 py-0.5 text-[10px] font-bold border ${
+              className={`h-pill font-num text-[10px] ${
                 highlightStatus === "located"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                  : "border-amber-200 bg-white text-amber-800"
+                  ? "h-pill-green"
+                  : "h-pill-amber"
               }`}
             >
               {highlightStatus === "located"
@@ -401,35 +419,38 @@ export function PdfPageViewer({
                 : "Đã xác minh trên trang — đối chiếu bằng mắt"}
             </span>
           </div>
-          <p className="mt-1 italic leading-relaxed text-slate-800">
+          <p className="mt-1.5 italic leading-relaxed text-[var(--h-ink)]">
             “{activeQuoteBanner.quote}”
           </p>
         </div>
       )}
 
-      {/* Canvas Container + Bounding-Box Overlay */}
+      {/* Canvas Container + Bounding-Box Overlay (crisp white paper inside dark desk) */}
       <div
         ref={scrollContainerRef}
-        className="relative flex-1 overflow-auto bg-slate-100/90 p-4"
+        className="relative flex-1 overflow-auto p-4"
+        style={{ backgroundColor: "var(--h-pdf-stage)" }}
       >
         {missingBinary ? (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center text-xs text-amber-900">
+          <div className="h-alert h-alert-amber p-5 text-center text-xs">
             <p className="font-bold">
               Phiên chấm đã được phục hồi sau khi tải lại trang (F5)
             </p>
-            <p className="mt-1 text-[11px]">
-              Điểm số, ghi chú và Evidence Map của file tải lên thủ công này vẫn còn nguyên. Để xem lại hình ảnh PDF gốc, hãy tải lại file <strong>{fileName}</strong>.
+            <p className="mt-1 text-[11px] opacity-90">
+              Điểm số, ghi chú và Evidence Map của file tải lên thủ công này vẫn
+              còn nguyên. Để xem lại hình ảnh PDF gốc, hãy tải lại file{" "}
+              <strong>{fileName}</strong>.
             </p>
           </div>
         ) : error ? (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-xs text-rose-700">
-            {error}
-          </div>
+          <div className="h-alert h-alert-red p-4 text-xs">{error}</div>
         ) : (
           <div className="flex justify-center">
             <div
-              className={`relative inline-block rounded border bg-white shadow-sm transition-all ${
-                flash ? "ring-2 ring-[#F25C3B]" : "border-slate-200"
+              className={`relative inline-block overflow-hidden rounded-lg bg-white shadow-xl transition-all ${
+                flash
+                  ? "ring-2 ring-[#FF858F]"
+                  : "ring-1 ring-black/15"
               }`}
             >
               <canvas ref={canvasRef} className="block" />
@@ -448,8 +469,8 @@ export function PdfPageViewer({
                       }}
                       className={`absolute rounded-xs transition-opacity duration-500 ${
                         flash
-                          ? "bg-[#F25C3B]/35 ring-1 ring-[#F25C3B]/70"
-                          : "bg-amber-300/40 ring-1 ring-amber-500/40"
+                          ? "bg-[#FF5B6B]/35 ring-1 ring-[#FF5B6B]/75"
+                          : "bg-amber-300/45 ring-1 ring-amber-500/45"
                       }`}
                     />
                   ))}
@@ -457,7 +478,7 @@ export function PdfPageViewer({
               )}
 
               {rendering && (
-                <div className="absolute inset-0 flex items-center justify-center bg-white/60 text-xs font-medium text-slate-600">
+                <div className="absolute inset-0 flex items-center justify-center bg-white/70 text-xs font-medium text-slate-700">
                   Đang dựng trang {currentPage}...
                 </div>
               )}

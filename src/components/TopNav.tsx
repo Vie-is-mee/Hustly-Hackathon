@@ -2,126 +2,187 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Scale, ShieldCheck, SlidersHorizontal, Sparkles, Database } from "lucide-react";
+import { Database, Moon, Sun } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 
 const NAV_ITEMS = [
-  { href: "/judge", label: "Judge Workbench", sub: "BTC & BGK", icon: Scale },
-  { href: "/student", label: "Student Preflight", sub: "Nháp riêng tư", icon: ShieldCheck },
-  { href: "/rubric", label: "Rubric Editor", sub: "Thang chấm", icon: SlidersHorizontal },
+  { href: "/", label: "Tổng quan", shortLabel: "Tổng quan" },
+  { href: "/judge", label: "Judge Workbench", shortLabel: "Judge" },
+  { href: "/student", label: "Student Preflight", shortLabel: "Student" },
+  { href: "/rubric", label: "Rubric Editor", shortLabel: "Rubric" },
 ];
+
+function HustlyWingMark({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 36 28"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        d="M3 24.5C10.5 22.8 20.5 17.6 31.5 9.2L11.8 2.5C8.6 9.8 5.6 17.1 3 24.5Z"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M6.2 23.6L14.9 3.6M10.1 22.2L18.4 4.8M14.3 20.4L21.9 6.0M18.8 18.0L25.4 7.2M23.5 15.0L28.7 8.3"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+        opacity="0.88"
+      />
+    </svg>
+  );
+}
 
 export function TopNav() {
   const pathname = usePathname();
-  const { aiMode, setAiMode, health, telemetry } = useWorkspace();
+  const { aiMode, setAiMode, health, theme, toggleTheme, telemetry } =
+    useWorkspace();
 
   const providerLabel = health.provider
     ? `${health.provider.toUpperCase()} · ${health.model}`
     : "Chưa gắn API key";
 
   return (
-    <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-        <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0D2438] text-sm font-extrabold text-white">
-              H
-            </span>
-            <div className="leading-tight">
-              <div className="flex items-center gap-1.5 font-display text-sm font-bold text-[#0D2438]">
-                hustly<span className="text-[#F25C3B]">.rubric</span>
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
-                  v2.1
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500">
-                AI tìm dẫn chứng · BGK giữ phán quyết
-              </p>
+    <header
+      className="no-print sticky top-0 z-40 border-b backdrop-blur-xl"
+      style={{
+        backgroundColor: "var(--h-header-bg)",
+        borderColor: "var(--h-border)",
+      }}
+    >
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr]">
+        {/* Brand (mirroring hustlyspace.com fan mark + stacked wordmark) */}
+        <div className="flex items-center gap-3 py-2.5 lg:py-0">
+          <Link
+            href="/"
+            className="group inline-flex items-center gap-2.5 rounded-xl py-1 pr-1 text-[var(--h-ink)] transition-opacity hover:opacity-90"
+          >
+            <HustlyWingMark className="h-7 w-9 shrink-0 transition-transform duration-300 group-hover:-rotate-3" />
+            <div className="flex flex-col leading-[1.02]">
+              <span className="font-display text-[15px] font-extrabold tracking-tight text-[var(--h-ink)]">
+                hustly
+              </span>
+              <span className="font-display text-[13.5px] font-normal tracking-tight text-[var(--h-ink-2)]">
+                space
+              </span>
             </div>
           </Link>
 
-          <nav className="flex items-center gap-1">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    active
-                      ? "bg-[#0D2438] text-white"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{item.label}</span>
-                  <span
-                    className={`hidden text-[10px] md:inline ${
-                      active ? "text-slate-300" : "text-slate-400"
-                    }`}
-                  >
-                    · {item.sub}
-                  </span>
-                </Link>
-              );
-            })}
-          </nav>
+          <span
+            className="hidden h-5 w-px sm:inline-block"
+            style={{ backgroundColor: "var(--h-border-strong)" }}
+          />
+
+          <span className="h-pill h-pill-purple hidden sm:inline-flex">
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: "var(--h-purple)" }}
+            />
+            Rubric Loop
+          </span>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        {/* Centered Navigation (hustlyspace active bottom underline) */}
+        <nav
+          aria-label="Điều hướng chính"
+          className="order-3 flex w-full items-center justify-between gap-3 border-t sm:justify-start sm:gap-6 lg:order-2 lg:w-auto lg:justify-center lg:gap-7 lg:border-t-0"
+          style={{ borderColor: "var(--h-border-soft)" }}
+        >
+          {NAV_ITEMS.map((item) => {
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                data-active={active ? "true" : "false"}
+                className="h-nav-link shrink-0"
+              >
+                <span className="sm:hidden">{item.shortLabel}</span>
+                <span className="hidden sm:inline">{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Right Controls: telemetry pill, Live/Snapshot switch, theme circle */}
+        <div className="order-2 flex items-center justify-end gap-2 py-2.5 lg:order-3 lg:py-0">
           {telemetry.totalCalls > 0 && (
             <div
-              className="hidden items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600 lg:flex"
+              className="h-pill font-num hidden xl:inline-flex"
               title="Tổng token và chi phí tham khảo đo thực tế từ API trong phiên này"
             >
-              <Database className="h-3 w-3 text-slate-400" />
+              <Database className="h-3 w-3 text-[var(--h-ink-muted)]" />
               <span>
                 {telemetry.totalCalls} call ·{" "}
-                {(telemetry.totalInputTokens + telemetry.totalOutputTokens).toLocaleString("vi-VN")} tok · $
-                {telemetry.totalCostUsd.toFixed(5)}
+                {(
+                  telemetry.totalInputTokens + telemetry.totalOutputTokens
+                ).toLocaleString("vi-VN")}{" "}
+                tok · ${telemetry.totalCostUsd.toFixed(5)}
               </span>
             </div>
           )}
 
-          <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+          <div className="h-seg" role="group" aria-label="Chế độ xử lý AI">
             <button
               type="button"
               onClick={() => setAiMode("live")}
-              className={`flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
-                aiMode === "live"
-                  ? "bg-[#F25C3B] text-white shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+              data-active={aiMode === "live" ? "live" : "false"}
+              className="h-seg-btn"
               title={
                 health.liveReady
                   ? `Đang kết nối Live AI (${providerLabel})`
-                  : "Điền GROQ_API_KEY (hoặc GEMINI_API_KEY) vào .env.local để bật Live AI"
+                  : "Cấu hình API key Gemini hoặc Groq trong .env.local để bật Live AI"
               }
             >
-              <Sparkles className="h-3 w-3" />
-              <span>Live AI</span>
-              {health.checked && (
+              {health.checked && health.liveReady ? (
+                <span className="h-live-dot" aria-hidden="true" />
+              ) : (
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    health.liveReady ? "bg-emerald-300" : "bg-amber-200"
-                  }`}
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{
+                    backgroundColor: health.checked
+                      ? "var(--h-amber)"
+                      : "var(--h-ink-subtle)",
+                  }}
+                  aria-hidden="true"
                 />
               )}
+              <span>Live AI</span>
             </button>
             <button
               type="button"
               onClick={() => setAiMode("snapshot")}
-              className={`rounded-md px-2.5 py-1 transition ${
-                aiMode === "snapshot"
-                  ? "bg-[#0D2438] text-white shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+              data-active={aiMode === "snapshot" ? "snapshot" : "false"}
+              className="h-seg-btn"
               title="Chế độ Demo Snapshot độc lập (khóa SHA-256 cho 5 bài mẫu HACK@HUSTLY)"
             >
               Snapshot
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="h-btn-icon h-9 w-9 shrink-0"
+            aria-label={
+              theme === "dark"
+                ? "Chuyển sang giao diện sáng"
+                : "Chuyển sang giao diện tối"
+            }
+            title={
+              theme === "dark" ? "Chuyển giao diện sáng" : "Chuyển giao diện tối"
+            }
+          >
+            {theme === "dark" ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </button>
         </div>
       </div>
     </header>

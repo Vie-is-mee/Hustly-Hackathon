@@ -3,6 +3,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  CheckCircle2,
   Download,
   FileUp,
   FolderOpen,
@@ -613,25 +614,30 @@ export default function JudgeWorkbenchPage() {
     : "Chế độ Demo Snapshot (chưa gắn API key)";
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 sm:px-6">
+    <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-6 sm:px-6">
       {/* Top Action Header */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-display text-lg font-extrabold text-[#0D2438]">
-              Judge Workbench · Bàn làm việc Dẫn chứng & Quyết định
+      <div className="no-print h-card flex flex-wrap items-center justify-between gap-4 p-5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-display text-xl font-extrabold text-[var(--h-ink)]">
+              Judge Workbench
             </h1>
             <button
               type="button"
               onClick={() => setPrivacyModalOpen(true)}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+              className="h-pill transition-colors hover:border-[var(--h-border-strong)] hover:text-[var(--h-ink)]"
             >
-              <Info className="h-3 w-3 text-[#F25C3B]" />
-              <span>Minh bạch dữ liệu & Tích hợp Hustly</span>
+              <Info className="h-3 w-3 text-[var(--h-coral-text)]" />
+              <span>Minh bạch dữ liệu &amp; Tích hợp Hustly</span>
             </button>
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Rubric: <strong className="text-slate-700">{rubric.competitionTitle}</strong> · Tự lưu tạm trong phiên (<code>sessionStorage</code> chống mất khi F5).
+          <p className="mt-1 text-xs text-[var(--h-ink-muted)]">
+            Rubric:{" "}
+            <strong className="font-semibold text-[var(--h-ink-2)]">
+              {rubric.competitionTitle}
+            </strong>{" "}
+            · Tự lưu tạm trong phiên (
+            <span className="h-code">sessionStorage</span> chống mất khi F5).
           </p>
         </div>
 
@@ -640,7 +646,7 @@ export default function JudgeWorkbenchPage() {
             type="button"
             disabled={loadingPreset}
             onClick={handleLoadPresetCohort}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#F25C3B] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#d94828] disabled:opacity-50"
+            className="h-btn h-btn-coral px-4 py-2.5 text-xs"
           >
             {loadingPreset ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -650,7 +656,7 @@ export default function JudgeWorkbenchPage() {
             <span>Nạp 5 bài mẫu HACK@HUSTLY</span>
           </button>
 
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+          <label className="h-btn h-btn-ghost cursor-pointer px-3.5 py-2.5 text-xs">
             <Upload className="h-3.5 w-3.5" />
             <span>Tải 1–{MAX_BATCH_FILES_MVP} PDF</span>
             <input
@@ -662,7 +668,7 @@ export default function JudgeWorkbenchPage() {
             />
           </label>
 
-          <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100">
+          <label className="h-btn h-btn-ghost cursor-pointer px-3.5 py-2.5 text-xs">
             <FileUp className="h-3.5 w-3.5" />
             <span>Nhập JSON</span>
             <input
@@ -678,7 +684,7 @@ export default function JudgeWorkbenchPage() {
               <button
                 type="button"
                 onClick={handleExportSessionJson}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                className="h-btn h-btn-ghost px-3.5 py-2.5 text-xs"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Xuất JSON</span>
@@ -690,7 +696,7 @@ export default function JudgeWorkbenchPage() {
                   setActiveQuoteBanner(null);
                   setErrorBanner(null);
                 }}
-                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                className="h-btn h-btn-danger px-3.5 py-2.5 text-xs"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Xóa phiên</span>
@@ -700,54 +706,55 @@ export default function JudgeWorkbenchPage() {
         </div>
       </div>
 
-      {/* Sub-navigation Tabs + Batch Run Controls */}
+      {/* Hustlyspace Pool-style Sub-navigation Tabs + Batch Run Controls */}
       {judgeSubmissions.length > 0 && (
-        <div className="no-print flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
+        <div
+          className="no-print flex flex-wrap items-center justify-between gap-3 border-b"
+          style={{ borderColor: "var(--h-border)" }}
+        >
+          <div className="flex items-center gap-6 overflow-x-auto">
             <button
               type="button"
               onClick={() => setSubTab("workbench")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-                subTab === "workbench"
-                  ? "bg-[#0D2438] text-white"
-                  : "text-slate-600 hover:bg-slate-100"
-              }`}
+              data-active={subTab === "workbench" ? "true" : "false"}
+              className="h-pool-tab"
             >
               <Scale className="h-3.5 w-3.5" />
-              <span>Chấm chi tiết (Evidence Map & PDF)</span>
+              <span>Chấm chi tiết (Evidence Map &amp; PDF)</span>
             </button>
             <button
               type="button"
               onClick={() => setSubTab("decision")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-                subTab === "decision"
-                  ? "bg-[#0D2438] text-white"
-                  : "text-slate-600 hover:bg-slate-100"
-              }`}
+              data-active={subTab === "decision" ? "true" : "false"}
+              className="h-pool-tab"
             >
               <Trophy className="h-3.5 w-3.5" />
               <span>Bảng Quyết Định Vòng Loại (Top-N)</span>
               {cutoffAudit?.needsReReview && (
-                <span className="rounded-full bg-[#F25C3B] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                <span
+                  className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                  style={{ backgroundColor: "#FF4D5E" }}
+                >
                   Cần hội ý
                 </span>
               )}
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 pb-2">
             {batchProgress?.running ? (
-              <div className="inline-flex items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-bold text-[#0D2438]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F25C3B]" />
+              <div className="h-pill h-pill-coral font-num py-1.5 pl-3 pr-1.5 text-xs">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span>
-                  Đang chạy hàng loạt: {batchProgress.done}/{batchProgress.total} đội (concurrency = 2)
+                  Đang chạy: {batchProgress.done}/{batchProgress.total} đội
                 </span>
                 <button
                   type="button"
                   onClick={() => {
                     batchCancelRef.current = true;
                   }}
-                  className="inline-flex items-center gap-0.5 rounded bg-rose-600 px-2 py-0.5 text-[10px] text-white hover:bg-rose-700"
+                  className="h-btn ml-1 px-2.5 py-1 text-[10px] text-white"
+                  style={{ backgroundColor: "var(--h-red-solid)" }}
                 >
                   <Square className="h-2.5 w-2.5" /> Hủy
                 </button>
@@ -756,9 +763,9 @@ export default function JudgeWorkbenchPage() {
               <button
                 type="button"
                 onClick={() => handleBatchRunAll()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-[#0D2438] hover:bg-slate-50"
+                className="h-btn h-btn-white px-4 py-2 text-xs"
               >
-                <Layers className="h-3.5 w-3.5 text-[#F25C3B]" />
+                <Layers className="h-3.5 w-3.5" />
                 <span>
                   Lập chỉ mục tất cả ({judgeSubmissions.length} đội ·{" "}
                   {aiMode === "live" ? "Live AI" : "Snapshot"})
@@ -770,13 +777,18 @@ export default function JudgeWorkbenchPage() {
       )}
 
       {restoredFromStorage && judgeSubmissions.length > 0 && (
-        <div className="no-print rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-[11px] font-medium text-emerald-900">
-          ✓ Đã tự động phục hồi phiên chấm từ <code>sessionStorage</code> (chống mất dữ liệu khi tải lại trang).
+        <div className="no-print h-alert h-alert-green flex items-center gap-2 px-4 py-2.5 text-xs font-medium">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>
+            Đã tự động phục hồi phiên chấm từ{" "}
+            <span className="h-code">sessionStorage</span> (chống mất dữ liệu khi
+            tải lại trang).
+          </span>
         </div>
       )}
 
       {errorBanner && (
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+        <div className="no-print h-alert h-alert-red flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
           <div className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{errorBanner.message}</span>
@@ -789,7 +801,7 @@ export default function JudgeWorkbenchPage() {
                 setErrorBanner(null);
                 analyzeSubmission(activeSub, "snapshot");
               }}
-              className="rounded-lg bg-[#0D2438] px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+              className="h-btn h-btn-white px-3.5 py-1.5 text-xs"
             >
               Chạy bằng Demo Snapshot ngay
             </button>
@@ -826,21 +838,38 @@ export default function JudgeWorkbenchPage() {
           />
 
           {!activeSub ? (
-            <div className="no-print flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-orange-50 text-[#F25C3B]">
+            <div className="no-print h-dropzone flex flex-col items-center justify-center px-6 py-16 text-center">
+              <div
+                className="flex h-13 w-13 items-center justify-center rounded-2xl border"
+                style={{
+                  backgroundColor: "var(--h-coral-soft)",
+                  borderColor: "var(--h-coral-border)",
+                  color: "var(--h-coral-text)",
+                }}
+              >
                 <Sparkles className="h-6 w-6" />
               </div>
-              <h2 className="mt-4 font-display text-base font-bold text-[#0D2438]">
+              <h2 className="font-display mt-4 text-lg font-bold text-[var(--h-ink)]">
                 Bắt đầu trải nghiệm Bàn làm việc BGK trong 1 cú bấm
               </h2>
-              <p className="mt-1.5 max-w-lg text-xs leading-relaxed text-slate-600">
-                Nhấn <strong>“Nạp 5 bài mẫu HACK@HUSTLY”</strong> để thử đủ 5 kịch bản (bài chuẩn, bài thiếu Insight, bài vượt 2 trang & lặp câu, bài chứa Prompt Injection ẩn, bài sơ sài) cùng <strong>tô sáng dẫn chứng trực tiếp trên PDF</strong> và <strong>Bảng Quyết Định Vòng Loại (#N vs #N+1)</strong>.
+              <p className="mt-1.5 max-w-lg text-xs leading-relaxed text-[var(--h-ink-2)]">
+                Nhấn <strong className="text-[var(--h-ink)]">“Nạp 5 bài mẫu HACK@HUSTLY”</strong>{" "}
+                để thử đủ 5 kịch bản (bài chuẩn, bài thiếu Insight, bài vượt 2
+                trang &amp; lặp câu, bài chứa Prompt Injection ẩn, bài sơ sài) cùng{" "}
+                <strong className="text-[var(--h-ink)]">
+                  tô sáng dẫn chứng trực tiếp trên PDF
+                </strong>{" "}
+                và{" "}
+                <strong className="text-[var(--h-ink)]">
+                  Bảng Quyết Định Vòng Loại (#N vs #N+1)
+                </strong>
+                .
               </p>
               <button
                 type="button"
                 disabled={loadingPreset}
                 onClick={handleLoadPresetCohort}
-                className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#0D2438] px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+                className="h-btn h-btn-white mt-6 px-5 py-3 text-xs"
               >
                 {loadingPreset ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -853,22 +882,23 @@ export default function JudgeWorkbenchPage() {
           ) : (
             <div className="no-print grid grid-cols-1 gap-4 lg:grid-cols-12">
               <div className="space-y-4 lg:col-span-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-2xs">
+                <div className="h-card flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-display text-base font-extrabold text-[#0D2438]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-display text-base font-extrabold text-[var(--h-ink)]">
                         {activeSub.code}
                       </span>
-                      <span className="text-xs text-slate-500">
-                        ({activeSub.fileName} · {activeSub.totalPages} trang)
+                      <span className="font-num text-xs text-[var(--h-ink-muted)]">
+                        {activeSub.fileName} · {activeSub.totalPages} trang
                       </span>
                     </div>
                     {activeSub.reviewCompletedMs && (
-                      <div className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                      <div className="font-num mt-0.5 flex items-center gap-1 text-[11px] font-medium text-[var(--h-green-text)]">
                         <Timer className="h-3 w-3" />
                         <span>
-                          Thời gian hoàn tất chấm & tạo feedback:{" "}
-                          {Math.max(1, Math.round(activeSub.reviewCompletedMs / 1000))} giây
+                          Hoàn tất chấm &amp; tạo feedback trong{" "}
+                          {Math.max(1, Math.round(activeSub.reviewCompletedMs / 1000))}{" "}
+                          giây
                         </span>
                       </div>
                     )}
@@ -878,12 +908,12 @@ export default function JudgeWorkbenchPage() {
                     type="button"
                     disabled={analyzingCode === activeSub.code}
                     onClick={() => analyzeSubmission(activeSub)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D2438] px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                    className="h-btn h-btn-white px-4 py-2 text-xs"
                   >
                     {analyzingCode === activeSub.code ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <Sparkles className="h-3.5 w-3.5 text-[#F25C3B]" />
+                      <Sparkles className="h-3.5 w-3.5" />
                     )}
                     <span>
                       {activeSub.evidenceMap
@@ -911,8 +941,13 @@ export default function JudgeWorkbenchPage() {
                     onSetEvidenceDecision={handleSetEvidenceDecision}
                   />
                 ) : (
-                  <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-600">
-                    Nhấn <strong>“Lập chỉ mục Dẫn chứng”</strong> (hoặc <em>Lập chỉ mục tất cả</em>) để trích xuất nguyên văn các đoạn liên quan theo Rubric (0 điểm AI).
+                  <div className="h-card p-6 text-center text-xs text-[var(--h-ink-2)]">
+                    Nhấn{" "}
+                    <strong className="text-[var(--h-ink)]">
+                      “Lập chỉ mục Dẫn chứng”
+                    </strong>{" "}
+                    (hoặc <em>Lập chỉ mục tất cả</em>) để trích xuất nguyên văn các
+                    đoạn liên quan theo Rubric (0 điểm AI).
                   </div>
                 )}
 
@@ -953,7 +988,7 @@ export default function JudgeWorkbenchPage() {
               </div>
 
               <div className="lg:col-span-6">
-                <div className="lg:sticky lg:top-16 lg:h-[calc(100vh-5.5rem)]">
+                <div className="lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)]">
                   <PdfPageViewer
                     pdfBytes={activeSub.pdfBytes}
                     fileName={activeSub.fileName}

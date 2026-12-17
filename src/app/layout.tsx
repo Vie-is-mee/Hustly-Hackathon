@@ -17,7 +17,7 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Hustly Rubric Loop — AI tìm dẫn chứng, BGK giữ phán quyết",
+  title: "hustly space · Rubric Loop — AI tìm dẫn chứng, BGK giữ phán quyết",
   description:
     "Nâng cấp lõi hậu-đăng-ký cho hustlyspace.com: Kiểm tra bản nháp riêng tư theo Rubric cho sinh viên và Bàn làm việc Dẫn chứng Trung lập & Phản hồi có căn cứ cho BGK.",
 };
@@ -28,8 +28,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="vi" className={`${beVietnam.variable} ${plusJakarta.variable}`}>
-      <body className="min-h-screen flex flex-col">
+    <html
+      lang="vi"
+      data-theme="dark"
+      suppressHydrationWarning
+      className={`${beVietnam.variable} ${plusJakarta.variable}`}
+    >
+      <body className="flex min-h-screen flex-col">
         <WorkspaceProvider>
           <TopNav />
           <main className="flex-1">{children}</main>

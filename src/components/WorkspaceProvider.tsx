@@ -26,6 +26,9 @@ import { extractPdfUrlClient } from "@/lib/pdf/client-extractor";
 
 const JUDGE_SESSION_KEY = "hrl_judge_session_v2";
 const RUBRIC_SESSION_KEY = "hrl_rubric_session_v2";
+const THEME_STORAGE_KEY = "hrl_theme_v1";
+
+export type UiTheme = "dark" | "light";
 
 export interface JudgeSubmissionState {
   code: string;
@@ -78,6 +81,9 @@ interface WorkspaceContextValue {
   setAiMode: (mode: "live" | "snapshot") => void;
   health: HealthStatus;
 
+  theme: UiTheme;
+  toggleTheme: () => void;
+
   telemetry: SessionTelemetry;
   recordUsage: (usage: {
     provider: string;
@@ -109,6 +115,7 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [rubric, setRubricState] = useState<RubricSpec>(HACK_HUSTLY_PRESET_RUBRIC);
   const [aiMode, setAiMode] = useState<"live" | "snapshot">("snapshot");
+  const [theme, setTheme] = useState<UiTheme>("dark");
   const [health, setHealth] = useState<HealthStatus>({
     checked: false,
     provider: null,
@@ -117,7 +124,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     redisConfigured: false,
     quotaReady: false,
     liveReady: false,
-    model: "qwen/qwen3.8-27b",
+    model: "gemini-3.5-flash-lite",
   });
   const [telemetry, setTelemetry] = useState<SessionTelemetry>({
     totalCalls: 0,
@@ -135,6 +142,34 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [studentDraft, setStudentDraft] = useState<StudentDraftState | null>(null);
 
   const hydratedRef = useRef(false);
+
+  // Sync optional light/dark theme (default: dark, matching hustlyspace.com)
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "light" || saved === "dark") {
+        setTheme(saved);
+        document.documentElement.dataset.theme = saved;
+      } else {
+        document.documentElement.dataset.theme = "dark";
+      }
+    } catch {
+      document.documentElement.dataset.theme = "dark";
+    }
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next: UiTheme = prev === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   // Restore saved rubric & judge session across F5 (P0 Fix #4)
   useEffect(() => {
@@ -332,6 +367,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         aiMode,
         setAiMode,
         health,
+        theme,
+        toggleTheme,
         telemetry,
         recordUsage,
         judgeSubmissions,

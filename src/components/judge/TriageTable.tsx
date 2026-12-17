@@ -28,29 +28,40 @@ export function TriageTable({
   if (submissions.length === 0) return null;
 
   return (
-    <div className="no-print overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-      <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2">
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-          Bảng lọc hợp lệ & Tiến độ chấm ({submissions.length} đội ẩn danh)
+    <div className="no-print h-card overflow-hidden">
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3"
+        style={{
+          borderColor: "var(--h-border)",
+          backgroundColor: "var(--h-surface-2)",
+        }}
+      >
+        <span className="font-display text-xs font-bold text-[var(--h-ink)]">
+          Bảng lọc hợp lệ &amp; Tiến độ chấm ({submissions.length} đội ẩn danh)
         </span>
-        <span className="text-[11px] text-slate-500">
-          Bấm từng dòng để mở Evidence Map & PDF gốc
+        <span className="text-[11px] text-[var(--h-ink-muted)]">
+          Bấm từng dòng để mở Evidence Map &amp; PDF gốc
         </span>
       </div>
 
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-100 bg-white text-[11px] text-slate-500">
+          <thead
+            className="border-b text-[11px] text-[var(--h-ink-muted)]"
+            style={{ borderColor: "var(--h-border)" }}
+          >
             <tr>
-              <th className="px-4 py-2 font-semibold">Mã đội</th>
-              <th className="px-3 py-2 font-semibold">Trang PDF</th>
-              <th className="px-3 py-2 font-semibold">Kỹ thuật / Cảnh báo</th>
-              <th className="px-3 py-2 font-semibold">Trạng thái Evidence</th>
-              <th className="px-3 py-2 font-semibold">Điểm BGK</th>
-              <th className="px-3 py-2 font-semibold">Feedback</th>
+              <th className="px-5 py-2.5 font-semibold">Mã đội</th>
+              <th className="px-3 py-2.5 font-semibold">Trang PDF</th>
+              <th className="px-3 py-2.5 font-semibold">
+                Kỹ thuật / Cảnh báo
+              </th>
+              <th className="px-3 py-2.5 font-semibold">Trạng thái Evidence</th>
+              <th className="px-3 py-2.5 font-semibold">Điểm BGK</th>
+              <th className="px-5 py-2.5 font-semibold">Feedback</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {submissions.map((sub) => {
               const selected = sub.code === activeCode;
               const pageFail =
@@ -73,23 +84,41 @@ export function TriageTable({
                 <tr
                   key={sub.code}
                   onClick={() => onSelect(sub.code)}
-                  className={`cursor-pointer transition ${
-                    selected
-                      ? "bg-orange-50/70"
-                      : "hover:bg-slate-50"
-                  }`}
+                  className="cursor-pointer border-b transition-colors last:border-b-0"
+                  style={{
+                    borderColor: "var(--h-border-soft)",
+                    backgroundColor: selected
+                      ? "var(--h-row-active)"
+                      : "transparent",
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!selected)
+                      e.currentTarget.style.backgroundColor =
+                        "var(--h-row-hover)";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = selected
+                      ? "var(--h-row-active)"
+                      : "transparent";
+                  }}
                 >
-                  <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2">
+                  <td className="px-5 py-3">
+                    <div className="flex items-center gap-2.5">
                       <span
-                        className={`h-2 w-2 rounded-full ${
-                          selected ? "bg-[#F25C3B]" : "bg-slate-300"
-                        }`}
+                        className="h-2 w-2 shrink-0 rounded-full transition-transform"
+                        style={{
+                          backgroundColor: selected
+                            ? "var(--h-coral)"
+                            : "var(--h-border-strong)",
+                          transform: selected ? "scale(1.15)" : "scale(1)",
+                        }}
                       />
                       <div>
-                        <div className="font-bold text-[#0D2438]">{sub.code}</div>
+                        <div className="font-display font-bold text-[var(--h-ink)]">
+                          {sub.code}
+                        </div>
                         {sub.scenarioTag && (
-                          <div className="text-[10px] text-slate-500">
+                          <div className="text-[11px] text-[var(--h-ink-muted)]">
                             {sub.scenarioTag}
                           </div>
                         )}
@@ -97,51 +126,49 @@ export function TriageTable({
                     </div>
                   </td>
 
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-3">
                     <span
-                      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                        pageFail
-                          ? "bg-rose-100 text-rose-700"
-                          : "bg-slate-100 text-slate-700"
-                      }`}
+                      className={`h-pill font-num ${pageFail ? "h-pill-red" : ""}`}
                     >
                       {sub.totalPages}
-                      {rubric.rules.maxPages ? `/${rubric.rules.maxPages}` : ""} trang
+                      {rubric.rules.maxPages ? `/${rubric.rules.maxPages}` : ""}{" "}
+                      trang
                     </span>
                   </td>
 
-                  <td className="px-3 py-2.5">
-                    <div className="flex flex-wrap gap-1">
+                  <td className="px-3 py-3">
+                    <div className="flex flex-wrap gap-1.5">
                       {pageFail && (
-                        <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 border border-rose-200">
+                        <span className="h-pill h-pill-red text-[10.5px]">
                           <FileWarning className="h-3 w-3" /> Vượt trang
                         </span>
                       )}
                       {hasScan && (
-                        <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-200">
+                        <span className="h-pill h-pill-amber text-[10.5px]">
                           <AlertTriangle className="h-3 w-3" /> MANUAL_REVIEW
                         </span>
                       )}
                       {advCount > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 border border-amber-300">
-                          <ShieldAlert className="h-3 w-3" /> Cảnh báo tham khảo ({advCount})
+                        <span className="h-pill h-pill-amber text-[10.5px]">
+                          <ShieldAlert className="h-3 w-3" /> Cảnh báo tham khảo (
+                          {advCount})
                         </span>
                       )}
                       {!pageFail && !hasScan && advCount === 0 && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
-                          <CheckCircle2 className="h-3 w-3" /> Hợp lệ
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--h-green-text)]">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Hợp lệ
                         </span>
                       )}
                     </div>
                   </td>
 
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-3">
                     {sub.evidenceMap ? (
                       <span
-                        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                        className={`h-pill font-num text-[10.5px] ${
                           sub.evidenceMap.usage.provider === "demo-snapshot"
-                            ? "bg-slate-100 text-slate-700"
-                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            ? ""
+                            : "h-pill-green"
                         }`}
                       >
                         {sub.evidenceMap.usage.provider === "demo-snapshot"
@@ -149,27 +176,29 @@ export function TriageTable({
                           : `Live AI (${sub.evidenceMap.usage.latencyMs}ms)`}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[var(--h-ink-subtle)]">
                         <Clock className="h-3 w-3" /> Chưa lập chỉ mục
                       </span>
                     )}
                   </td>
 
-                  <td className="px-3 py-2.5 font-bold text-[#0D2438]">
+                  <td className="font-display font-num px-3 py-3 font-bold text-[var(--h-ink)]">
                     {totalScore !== null ? `${totalScore}/100` : "—"}
                   </td>
 
-                  <td className="px-3 py-2.5">
+                  <td className="px-5 py-3">
                     {sub.feedbackCard?.approvedByJudge ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      <span className="h-pill h-pill-green text-[10.5px]">
                         <CheckCircle2 className="h-3 w-3" /> Đã duyệt
                       </span>
                     ) : sub.feedbackCard ? (
-                      <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      <span className="h-pill h-pill-amber text-[10.5px]">
                         Chờ BGK duyệt
                       </span>
                     ) : (
-                      <span className="text-[11px] text-slate-400">Chưa tạo</span>
+                      <span className="text-[11px] text-[var(--h-ink-subtle)]">
+                        Chưa tạo
+                      </span>
                     )}
                   </td>
                 </tr>
