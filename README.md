@@ -4,11 +4,14 @@
 
 > **AI tìm dẫn chứng. BGK giữ quyền phán quyết. Sinh viên nhận phản hồi có căn cứ.**
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-hustly--rubric--loop.vercel.app-0B0C12?style=flat-square&logo=vercel)](https://hustly-rubric-loop.vercel.app)
 ![Next.js](https://img.shields.io/badge/Next.js-15.5-0B0C12?style=flat-square&logo=nextdotjs)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.1-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
-![Vitest](https://img.shields.io/badge/Vitest-30%2F30_passing-16A34A?style=flat-square&logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-31%2F31_passing-16A34A?style=flat-square&logo=vitest&logoColor=white)
 ![AI Failover](https://img.shields.io/badge/AI-Gemini_3.5_Flash_Lite_%E2%86%92_Groq_Qwen3.8-FF858F?style=flat-square)
+
+**Live Demo (Vercel + Upstash Redis):** https://hustly-rubric-loop.vercel.app
 
 **Hustly Rubric Loop** là bản nâng cấp lõi **hậu-đăng-ký (post-registration)** dành cho [hustlyspace.com](https://hustlyspace.com) theo kiến trúc **1 AI Engine – 2 Giao diện tách biệt – 1 Rubric xuyên suốt**, hoạt động được ngay trên cả các cuộc thi nộp qua link ngoài mà không ép BTC phải bỏ Google Forms hay Google Drive.
 
@@ -133,14 +136,14 @@ npm run dev
    - `GEMINI_API_KEY` + `GEMINI_MODEL=gemini-3.5-flash-lite` *(Primary)*
    - `GROQ_API_KEY` + `GROQ_MODEL=qwen/qwen3.8-27b` *(Automatic Failover)*
    - `LLM_PROVIDER=auto` *(đổi thành `groq` nếu muốn Groq làm chính)*
-3. Thêm **Upstash Redis (Free)** trong tab *Storage* của Vercel (tự nạp `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN`) để khóa hạn mức tập trung nguyên tử (`15 req/phút/IP`, `500 lượt/ngày`).
+3. Thêm **Upstash for Redis (Free)** trong tab *Storage* / Marketplace của Vercel (`upstash/upstash-kv` tự nạp `KV_REST_API_URL` & `KV_REST_API_TOKEN`; ứng dụng hỗ trợ cả `UPSTASH_REDIS_REST_*` lẫn `KV_REST_API_*`) để khóa hạn mức tập trung nguyên tử (`15 req/phút/IP`, `500 lượt/ngày`).
 4. Nếu deploy trên 1 container **Render** đơn lẻ chưa gắn Redis, thêm `QUOTA_MODE=single_instance`.
 
 ---
 
 ## 8. Bộ kiểm thử tự động & Cấu trúc mã nguồn
 
-Toàn bộ **9 bộ test (30/30 test case)** chạy qua `npm test`:
+Toàn bộ **9 bộ test (31/31 test case)** chạy qua `npm test`:
 - `tests/quote-verifier.test.ts` — xác thực trích dẫn nguyên văn, bảo toàn khoảng số (`1-3` vs `13`), phát hiện lặp trang & ngưỡng độ dài.
 - `tests/provider-failover.test.ts` — kiểm thử failover `Gemini → Groq`, bóc thẻ `<think>` và ưu tiên provider.
 - `tests/decision-board.test.ts` — tính điểm quy đổi, xếp hạng Top-N, phát hiện bất đồng `Δ ≥ 2` giữa 2 BGK, biên bản `#N vs #N+1` và xuất CSV.
@@ -170,7 +173,7 @@ Toàn bộ **9 bộ test (30/30 test case)** chạy qua `npm test`:
 │   │   └── api/                          # Stateless routes: health, evidence-map, feedback, sparring
 │   ├── components/                       # TopNav, WorkspaceProvider, Judge UI, PdfPageViewer
 │   └── lib/                              # LLM failover, verifier, decision-board, quota, presets
-└── tests/                                # 9 file Vitest (30 test case)
+└── tests/                                # 9 file Vitest (31 test case)
 ```
 
 ---

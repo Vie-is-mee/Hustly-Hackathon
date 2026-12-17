@@ -16,15 +16,16 @@ export interface ExtractedPdfBundle {
   truncatedWarning?: string;
 }
 
-let workerInitialized = false;
+let pdfjsPromise: Promise<typeof import("pdfjs-dist")> | null = null;
 
-async function getPdfJs() {
-  const pdfjs = await import("pdfjs-dist");
-  if (!workerInitialized) {
-    pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-    workerInitialized = true;
+function getPdfJs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import("pdfjs-dist").then((pdfjs) => {
+      pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+      return pdfjs;
+    });
   }
-  return pdfjs;
+  return pdfjsPromise;
 }
 
 export async function extractPdfBytesClient(
@@ -37,30 +38,36 @@ export async function extractPdfBytesClient(
   const loadingTask = pdfjs.getDocument({ data: bytes.slice() });
   const pdf = await loadingTask.promise;
 
-  const actualTotalPages = pdf.numPages;
-  const pagesToRead = Math.min(actualTotalPages, MAX_PAGES_PER_PDF);
+  let actualTotalPages = 0;
   const pages: PageContent[] = [];
 
-  for (let i = 1; i <= pagesToRead; i++) {
-    const page = await pdf.getPage(i);
-    const textContent = await page.getTextContent();
-    const strings: string[] = [];
-    let lastY: number | null = null;
+  try {
+    actualTotalPages = pdf.numPages;
+    const pagesToRead = Math.min(actualTotalPages, MAX_PAGES_PER_PDF);
 
-    for (const item of textContent.items) {
-      if ("str" in item) {
-        const y = Array.isArray(item.transform) ? item.transform[5] : null;
-        if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
-          strings.push("\n");
-        } else if (strings.length > 0 && !strings[strings.length - 1].endsWith("\n")) {
-          strings.push(" ");
+    for (let i = 1; i <= pagesToRead; i++) {
+      const page = await pdf.getPage(i);
+      const textContent = await page.getTextContent();
+      const strings: string[] = [];
+      let lastY: number | null = null;
+
+      for (const item of textContent.items) {
+        if ("str" in item) {
+          const y = Array.isArray(item.transform) ? item.transform[5] : null;
+          if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+            strings.push("\n");
+          } else if (strings.length > 0 && !strings[strings.length - 1].endsWith("\n")) {
+            strings.push(" ");
+          }
+          strings.push(item.str);
+          lastY = y;
         }
-        strings.push(item.str);
-        lastY = y;
       }
-    }
 
-    pages.push(classifyPageExtraction(i, strings.join("")));
+      pages.push(classifyPageExtraction(i, strings.join("")));
+    }
+  } finally {
+    await pdf.destroy().catch(() => {});
   }
 
   const totalChars = pages.reduce((sum, p) => sum + p.charCount, 0);

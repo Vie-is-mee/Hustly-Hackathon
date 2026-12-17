@@ -370,24 +370,25 @@ export default function JudgeWorkbenchPage() {
     setLoadingPreset(true);
     setErrorBanner(null);
     try {
-      const loaded: JudgeSubmissionState[] = [];
-      for (const sample of HACK_HUSTLY_SAMPLE_SUBMISSIONS) {
-        const extracted = await extractPdfUrlClient(
-          sample.pdfUrl,
-          `${sample.code}.pdf`
-        );
-        loaded.push({
-          code: sample.code,
-          fileName: `${sample.code}.pdf`,
-          scenarioTag: sample.scenarioTag,
-          presetPdfUrl: sample.pdfUrl,
-          pages: extracted.pages,
-          totalPages: extracted.totalPages,
-          pdfBytes: extracted.pdfBytes,
-          scores: {},
-          quickNotesText: "",
-        });
-      }
+      const loaded: JudgeSubmissionState[] = await Promise.all(
+        HACK_HUSTLY_SAMPLE_SUBMISSIONS.map(async (sample) => {
+          const extracted = await extractPdfUrlClient(
+            sample.pdfUrl,
+            `${sample.code}.pdf`
+          );
+          return {
+            code: sample.code,
+            fileName: `${sample.code}.pdf`,
+            scenarioTag: sample.scenarioTag,
+            presetPdfUrl: sample.pdfUrl,
+            pages: extracted.pages,
+            totalPages: extracted.totalPages,
+            pdfBytes: extracted.pdfBytes,
+            scores: {},
+            quickNotesText: "",
+          };
+        })
+      );
       setJudgeSubmissions(loaded);
       setActiveJudgeCode(loaded[0].code);
       setViewerPage(1);
